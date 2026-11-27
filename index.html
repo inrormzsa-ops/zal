@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111418">
+<meta name="robots" content="noindex">
+<title>Зал</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{--bg:#111418;--card:#1b2027;--line:#2c333d;--tx:#e9edf2;--mute:#8d97a5;--acc:#4fc3f7;--ok:#66bb6a;--warn:#ffb74d}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:17px/1.4 system-ui,-apple-system,Roboto,sans-serif;padding-bottom:140px}
+header{position:sticky;top:0;background:var(--bg);z-index:5;border-bottom:1px solid var(--line)}
+nav{display:flex}
+nav button{flex:1;background:none;border:0;color:var(--mute);font-size:14px;padding:14px 1px}
+nav button.on{color:var(--acc);border-bottom:3px solid var(--acc)}
+main{padding:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:12px}
+h2{font-size:19px;margin:4px 0 8px}
+.mute{color:var(--mute);font-size:14px}
+.note{background:#2a2414;border:1px solid #5a4a1e;color:#ffe0a3;border-radius:10px;padding:10px;margin:8px 0;font-size:15px}
+.hint{background:#15281a;border:1px solid #2e6b3a;color:#bdf5c6;border-radius:10px;padding:8px 10px;margin-top:8px;font-size:15px}
+.set{display:grid;grid-template-columns:34px 1fr 1fr 56px;gap:8px;align-items:center;margin-top:8px}
+.set .n{color:var(--mute);text-align:center}
+input,select,textarea{width:100%;background:#0d1014;color:var(--tx);border:1px solid var(--line);border-radius:10px;font-size:20px;padding:12px 10px}
+textarea{font-size:14px;min-height:220px;font-family:ui-monospace,monospace}
+label{display:block;font-size:13px;color:var(--mute);margin:8px 0 2px}
+.btn{display:block;width:100%;background:var(--acc);color:#05202c;border:0;border-radius:12px;font-size:18px;font-weight:600;padding:16px;margin-top:10px}
+.btn.sec{background:#26303b;color:var(--tx)}
+.go{background:#26303b;color:var(--tx);border:0;border-radius:10px;height:50px;font-size:22px}
+.go.done{background:var(--ok);color:#06210a}
+.tot{font-size:13px;color:var(--mute);grid-column:2/4;margin-top:-4px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 8px}
+.row{display:flex;gap:8px}.row>*{flex:1}
+img.ex{max-width:100%;max-height:160px;border-radius:8px;margin-top:6px;background:#fff}
+#timer{position:fixed;left:0;right:0;bottom:0;background:#0b2a3a;border-top:2px solid var(--acc);padding:12px 16px;display:none;align-items:center;gap:12px;font-size:28px;z-index:9}
+#timer button{font-size:16px;padding:10px 14px;border-radius:10px;border:0;background:#26303b;color:var(--tx)}
+#sync{font-size:12px;color:var(--mute);padding:4px 12px}
+table{width:100%;border-collapse:collapse;font-size:14px}td{border-bottom:1px solid var(--line);padding:6px 4px}
+</style>
+</head>
+<body>
+<header>
+<nav id="nav"></nav>
+<div id="sync"></div>
+</header>
+<main id="app"></main>
+<div id="timer"><span>Отдых</span><b id="tleft">90</b><span style="flex:1"></span><button onclick="addRest(30)">+30</button><button onclick="stopRest()">Стоп</button></div>
+<script src="program.js"></script>
+<script>
+const KEY = 'zal-v1';
+const TABS = [['w','Тренировка'],['c','Кардио'],['b','Тело'],['p','Программа'],['s','Ещё']];
+let S = load(), tab = 'w', draft = null, timerEnd = 0, timerId = 0;
+
+function load(){
+  let s = {}; try{ s = JSON.parse(localStorage.getItem(KEY)) || {}; }catch(e){}
+  return Object.assign({program: structuredClone(DEFAULT_PROGRAM), start: today(), workouts: [], cardio: [], body: [], queue: [], url: '', token: ''}, s);
+}
+function save(){ localStorage.setItem(KEY, JSON.stringify(S)); }
+function today(){ const d = new Date(); return new Date(d - d.getTimezoneOffset()*6e4).toISOString().slice(0,10); }
+function num(v){ v = String(v ?? '').replace(',', '.').trim(); return v === '' || isNaN(v) ? null : Number(v); }
+function esc(s){ return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+const $ = id => document.getElementById(id);
+
+// Неделя от даты старта программы; каждая N-я разгрузочная.
+function weekNo(){ return Math.floor((new Date(today()) - new Date(S.start)) / 864e5 / 7) + 1; }
+function isDeload(){ const n = S.program.deloadEvery || 5; return weekNo() % n === 0; }
+function dayIndex(){ const g = new Date().getDay(); return g === 0 ? -1 : g - 1; } // Вс = выходной
+// Порог подсказки: верх диапазона, но не меньше 12; "до отказа", "максимум" без подсказки.
+function topReps(reps){ const m = String(reps).match(/\d+/g); return m ? Math.max(12, Number(m[m.length-1])) : null; }
+function readyToAdd(sets, reps){ const t = topReps(reps); const f = sets.filter(s => num(s.r) !== null); return t !== null && f.length > 0 && f.length === sets.length && f.every(s => num(s.r) >= t); }
+function lastFor(name){ for (let i = S.workouts.length - 1; i >= 0; i--){ const it = S.workouts[i].items.find(x => x.name === name); if (it) return it; } return null; }
+function round25(x){ return Math.round(x / 2.5) * 2.5; }
+
+function exObj(e){ return {name: e[0], sets: e[1], reps: e[2], bar: e[3] ?? null, img: e[4] || ''}; }
+
+function newDraft(di){
+  const day = S.program.days[di], deload = isDeload();
+  const items = day.ex.map(exObj).map(e => {
+    const last = lastFor(e.name), n = deload ? 2 : e.sets;
+    const sets = Array.from({length: n}, (_, k) => {
+      const ls = last && (last.sets[k] || last.sets[last.sets.length-1]);
+      let w = ls ? ls.w : '';
+      if (deload && num(w) !== null) w = String(round25(num(w) * 0.7));
+      return {w: w, r: ls ? ls.r : '', done: false};
+    });
+    return Object.assign(e, {sets, prevUp: last ? readyToAdd(last.sets, e.reps) : false});
+  });
+  return {date: today(), di, items, extra: []};
+}
+
+function render(){
+  $('nav').innerHTML = TABS.map(([k, t]) => `<button class="${k === tab ? 'on' : ''}" onclick="tab='${k}';render()">${t}</button>`).join('');
+  $('sync').textContent = S.url ? (S.queue.length ? `В очереди в таблицу: ${S.queue.length}` : 'Таблица: всё отправлено') : 'Таблица не подключена (Ещё)';
+  $('app').innerHTML = ({w: vWork, c: vCardio, b: vBody, p: vProg, s: vMore})[tab]();
+}
+
+function vWork(){
+  if (!draft){
+    const di = dayIndex();
+    const pick = S.program.days.map((d, i) => `<button class="btn ${i === di ? '' : 'sec'}" onclick="draft=newDraft(${i});render()">${esc(d.name)}</button>`).join('');
+    return `<div class="card"><h2>Неделя ${weekNo()}${isDeload() ? ': разгрузка' : ''}</h2>
+      ${di < 0 ? '<div class="mute">Сегодня воскресенье, выходной.</div>' : ''}
+      ${isDeload() ? '<div class="note">Разгрузочная неделя: вес −30%, по 2 подхода. Приложение уже подставило.</div>' : ''}
+      ${pick}</div>`;
+  }
+  const day = S.program.days[draft.di];
+  const cards = draft.items.map((e, i) => exCard(e, i)).join('');
+  return `<div class="card"><h2>${esc(day.name)}</h2><div class="mute">${draft.date} · неделя ${weekNo()}</div>
+    ${day.note ? `<div class="note">${esc(day.note)}</div>` : ''}
+    ${isDeload() ? '<div class="note">Разгрузка: −30% веса, 2 подхода.</div>' : ''}</div>
+    ${cards}
+    <div class="card"><label>Упражнение не по плану</label><input id="xname" placeholder="Название"><div class="row"><div><label>Подходы</label><input id="xsets" inputmode="numeric" value="3"></div><div><label>Гриф, кг</label><input id="xbar" inputmode="decimal" placeholder="нет"></div></div>
+    <button class="btn sec" onclick="addExtra()">+ Добавить</button></div>
+    <button class="btn" onclick="saveWorkout()">Сохранить тренировку</button>
+    <button class="btn sec" onclick="if(confirm('Выйти без сохранения?')){draft=null;render()}">Отмена</button>`;
+}
+
+function exCard(e, i){
+  const rows = e.sets.map((s, k) => {
+    const tot = e.bar && num(s.w) !== null ? `<div class="tot">блины ${num(s.w)} / всего с грифом ${num(s.w) + Number(e.bar)} кг</div>` : '';
+    return `<div class="set"><span class="n">${k+1}</span>
+      <input inputmode="decimal" placeholder="${e.bar ? 'блины, кг' : 'кг'}" value="${esc(s.w)}" oninput="setv(${i},${k},'w',this.value)">
+      <input inputmode="numeric" placeholder="повт." value="${esc(s.r)}" oninput="setv(${i},${k},'r',this.value)">
+      <button class="go ${s.done ? 'done' : ''}" onclick="doneSet(${i},${k})">✓</button>${tot}</div>`;
+  }).join('');
+  const up = readyToAdd(e.sets, e.reps);
+  return `<div class="card" id="ex${i}"><h2>${i+1}. ${esc(e.name)}</h2>
+    <div class="mute">${e.sets.length}×${esc(e.reps)}${e.bar ? ` · гриф ${e.bar} кг (вес пишется без грифа)` : ''}</div>
+    ${e.img ? `<img class="ex" src="${esc(e.img)}" alt="">` : ''}
+    ${e.prevUp ? '<div class="hint">Прошлый раз все подходы по верху: сегодня можно +2,5–5 кг.</div>' : ''}
+    ${rows}
+    <div id="up${i}">${up ? '<div class="hint">Все подходы по 12: в следующий раз +2,5–5 кг.</div>' : ''}</div>
+    <button class="btn sec" style="padding:10px" onclick="addSet(${i})">+ подход</button></div>`;
+}
+
+function setv(i, k, f, v){
+  const e = draft.items[i]; e.sets[k][f] = v;
+  if (f === 'w' && e.bar){ const t = document.querySelectorAll(`#ex${i} .tot`)[k]; if (t) t.textContent = num(v) === null ? '' : `блины ${num(v)} / всего с грифом ${num(v) + Number(e.bar)} кг`; }
+  $('up' + i).innerHTML = readyToAdd(e.sets, e.reps) ? '<div class="hint">Все подходы по 12: в следующий раз +2,5–5 кг.</div>' : '';
+}
+function doneSet(i, k){ draft.items[i].sets[k].done = !draft.items[i].sets[k].done; render(); if (draft.items[i].sets[k].done) startRest(i === 0 ? S.program.restFirst : S.program.rest); }
+function addSet(i){ const e = draft.items[i], l = e.sets[e.sets.length-1] || {w: '', r: ''}; e.sets.push({w: l.w, r: '', done: false}); render(); }
+function addExtra(){
+  const name = $('xname').value.trim(); if (!name) return;
+  const n = Math.max(1, num($('xsets').value) || 3), bar = num($('xbar').value);
+  const last = lastFor(name);
+  draft.items.push({name, reps: '8-12', bar, img: '', prevUp: false, extra: true, sets: Array.from({length: n}, (_, k) => ({w: last?.sets[k]?.w ?? '', r: '', done: false}))});
+  render();
+}
+function saveWorkout(){
+  const items = draft.items.map(e => ({name: e.name, bar: e.bar, sets: e.sets.filter(s => num(s.w) !== null || num(s.r) !== null).map(s => ({w: s.w, r: s.r}))})).filter(e => e.sets.length);
+  if (!items.length){ alert('Нет ни одного заполненного подхода'); return; }
+  const day = S.program.days[draft.di].name;
+  S.workouts.push({date: draft.date, day, items});
+  items.forEach(e => e.sets.forEach((s, k) => {
+    const w = num(s.w);
+    S.queue.push({sheet: 'Тренировки', row: [draft.date, day, e.name, k+1, w, e.bar || '', w !== null && e.bar ? w + Number(e.bar) : w, num(s.r)]});
+  }));
+  save(); draft = null; stopRest(); render(); sync(); alert('Сохранено');
+}
+
+// Таймер отдыха
+function startRest(sec){ timerEnd = Date.now() + sec * 1000; $('timer').style.display = 'flex'; clearInterval(timerId); timerId = setInterval(tick, 250); tick(); }
+function addRest(sec){ timerEnd += sec * 1000; tick(); }
+function stopRest(){ clearInterval(timerId); $('timer').style.display = 'none'; }
+function tick(){ const l = Math.max(0, Math.round((timerEnd - Date.now()) / 1000)); $('tleft').textContent = `${Math.floor(l/60)}:${String(l%60).padStart(2,'0')}`; if (!l){ stopRest(); navigator.vibrate && navigator.vibrate([300,150,300]); } }
+
+// Кардио: "минуты-наклон-скорость-км"
+function parseCardio(s){ const p = String(s).split('-').map(num); return {min: p[0] ?? null, incl: p[1] ?? null, speed: p[2] ?? null, km: p[3] ?? null}; }
+function vCardio(){
+  const rows = S.cardio.slice(-10).reverse().map(c => `<tr><td>${c.date}</td><td>${esc(c.kind)}</td><td>${c.min ?? ''} мин</td><td>${c.incl ?? ''}</td><td>${c.speed ?? ''}</td><td>${c.km ?? ''}</td></tr>`).join('');
+  return `<div class="card"><h2>Кардио</h2>
+    <label>Вид</label><select id="ck"><option>Ходьба в наклон</option><option>Велотренажёр</option><option>Эллипс</option><option>Море</option><option>Растяжка</option></select>
+    <label>Минуты-наклон-скорость-км</label><input id="cr" placeholder="30-3-6-3" oninput="$('cp').textContent=fmtC(parseCardio(this.value))">
+    <div class="mute" id="cp"></div>
+    <label>Заметка</label><input id="cn">
+    <button class="btn" onclick="saveCardio()">Сохранить</button></div>
+    <div class="card"><table><tr class="mute"><td>дата</td><td>вид</td><td>время</td><td>накл.</td><td>скор.</td><td>км</td></tr>${rows}</table></div>`;
+}
+function fmtC(c){ return [c.min !== null && c.min + ' мин', c.incl !== null && 'наклон ' + c.incl, c.speed !== null && c.speed + ' км/ч', c.km !== null && c.km + ' км'].filter(Boolean).join(' · '); }
+function saveCardio(){
+  const raw = $('cr').value.trim(), c = parseCardio(raw); if (c.min === null){ alert('Нужны хотя бы минуты'); return; }
+  const r = Object.assign({date: today(), kind: $('ck').value, raw, note: $('cn').value}, c);
+  S.cardio.push(r); S.queue.push({sheet: 'Кардио', row: [r.date, r.kind, r.min, r.incl, r.speed, r.km, r.note]}); save(); render(); sync();
+}
+
+// Вес тела и замеры
+const BODY = [['weight','Вес, кг'],['waist','Талия, см'],['chest','Грудь, см'],['hips','Бёдра, см'],['arm','Рука, см']];
+function vBody(){
+  const inputs = BODY.map(([k, t]) => `<div><label>${t}</label><input id="b_${k}" inputmode="decimal"></div>`).join('');
+  const rows = S.body.slice(-10).reverse().map(b => `<tr><td>${b.date}</td>${BODY.map(([k]) => `<td>${b[k] ?? ''}</td>`).join('')}</tr>`).join('');
+  return `<div class="card"><h2>Вес тела и замеры</h2><label>Дата</label><input id="b_date" type="date" value="${today()}">
+    <div class="grid2">${inputs}</div>
+    <label>Заметка</label><input id="b_note"><button class="btn" onclick="saveBody()">Сохранить</button></div>
+    <div class="card"><h2>Вес, график</h2>${chart()}</div>
+    <div class="card"><table><tr class="mute"><td>дата</td><td>вес</td><td>талия</td><td>грудь</td><td>бёдра</td><td>рука</td></tr>${rows}</table></div>`;
+}
+function saveBody(){
+  const r = {date: $('b_date').value || today(), note: $('b_note').value}; BODY.forEach(([k]) => r[k] = num($('b_' + k).value));
+  if (BODY.every(([k]) => r[k] === null)){ alert('Пусто'); return; }
+  S.body.push(r); S.body.sort((a, b) => a.date < b.date ? -1 : 1);
+  S.queue.push({sheet: 'Тело', row: [r.date, ...BODY.map(([k]) => r[k]), r.note]}); save(); render(); sync();
+}
+function chart(){
+  const p = S.body.filter(b => b.weight !== null); if (p.length < 2) return '<div class="mute">Нужно две записи веса.</div>';
+  const W = 360, H = 160, ws = p.map(b => b.weight), lo = Math.min(...ws) - 0.5, hi = Math.max(...ws) + 0.5;
+  const pt = p.map((b, i) => [10 + i * (W - 20) / (p.length - 1), H - 15 - (b.weight - lo) / (hi - lo) * (H - 30)]);
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%"><polyline fill="none" stroke="#4fc3f7" stroke-width="3" points="${pt.map(x => x.join(',')).join(' ')}"/>
+    ${pt.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="4" fill="#4fc3f7"/>`).join('')}
+    <text x="10" y="12" fill="#8d97a5" font-size="12">${hi - 0.5}</text><text x="10" y="${H - 2}" fill="#8d97a5" font-size="12">${lo + 0.5} · ${p[0].date} … ${p[p.length-1].date}</text></svg>`;
+}
+
+// Программа: правка без кода
+function vProg(){
+  return S.program.days.map((d, i) => `<div class="card"><label>Название дня</label><input id="pn${i}" value="${esc(d.name)}">
+    <label>Упражнения: Название; подходы; повторы; гриф кг; ссылка на картинку</label>
+    <textarea id="pe${i}">${esc(d.ex.map(e => [e[0], e[1], e[2], e[3] ?? '', e[4] || ''].join('; ').replace(/(; )+$/, '')).join('\n'))}</textarea>
+    <label>Заметка дня</label><input id="pt${i}" value="${esc(d.note)}"></div>`).join('') +
+    `<div class="card"><div class="row"><div><label>Отдых, с</label><input id="prest" inputmode="numeric" value="${S.program.rest}"></div><div><label>Первое упр., с</label><input id="prf" inputmode="numeric" value="${S.program.restFirst}"></div></div>
+    <div class="row"><div><label>Разгрузка каждая N-я неделя</label><input id="pdl" inputmode="numeric" value="${S.program.deloadEvery}"></div><div><label>Старт программы</label><input id="pst" type="date" value="${S.start}"></div></div></div>
+    <button class="btn" onclick="saveProg()">Сохранить программу</button>
+    <button class="btn sec" onclick="if(confirm('Вернуть программу Тренера?')){S.program=structuredClone(DEFAULT_PROGRAM);save();render()}">Сбросить к шаблону</button>`;
+}
+function saveProg(){
+  S.program.days = S.program.days.map((d, i) => ({name: $('pn' + i).value, note: $('pt' + i).value,
+    ex: $('pe' + i).value.split('\n').map(l => l.split(';').map(x => x.trim())).filter(p => p[0]).map(p => [p[0], num(p[1]) || 3, p[2] || '8-12', num(p[3]), p[4] || ''])}));
+  S.program.rest = num($('prest').value) || 90; S.program.restFirst = num($('prf').value) || 120;
+  S.program.deloadEvery = num($('pdl').value) || 5; S.start = $('pst').value || S.start; save(); alert('Программа сохранена'); render();
+}
+
+// Ещё: таблица, экспорт
+function vMore(){
+  return `<div class="card"><h2>Google Таблица</h2><div class="mute">Адрес веб-приложения Apps Script из таблицы (см. README) и ключ.</div>
+    <label>Адрес</label><input id="surl" value="${esc(S.url)}" placeholder="https://script.google.com/macros/s/.../exec">
+    <label>Ключ</label><input id="stok" value="${esc(S.token)}">
+    <button class="btn" onclick="S.url=$('surl').value.trim();S.token=$('stok').value.trim();save();sync(true)">Сохранить и отправить</button>
+    <div class="mute">В очереди: ${S.queue.length}</div></div>
+    <div class="card"><h2>Экспорт CSV</h2>
+    <button class="btn sec" onclick="csv('Тренировки')">Тренировки</button><button class="btn sec" onclick="csv('Кардио')">Кардио</button><button class="btn sec" onclick="csv('Тело')">Вес и замеры</button></div>
+    <div class="card mute">Данные живут на телефоне (localStorage) и в вашей таблице. Записей: тренировок ${S.workouts.length}, кардио ${S.cardio.length}, замеров ${S.body.length}.</div>`;
+}
+function rowsFor(sheet){
+  if (sheet === 'Тренировки') return S.workouts.flatMap(w => w.items.flatMap(e => e.sets.map((s, k) => [w.date, w.day, e.name, k+1, num(s.w), e.bar || '', num(s.w) !== null && e.bar ? num(s.w) + Number(e.bar) : num(s.w), num(s.r)])));
+  if (sheet === 'Кардио') return S.cardio.map(r => [r.date, r.kind, r.min, r.incl, r.speed, r.km, r.note]);
+  return S.body.map(r => [r.date, ...BODY.map(([k]) => r[k]), r.note]);
+}
+function csv(sheet){
+  const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const blob = new Blob(['﻿' + rowsFor(sheet).map(r => r.map(q).join(',')).join('\n')], {type: 'text/csv'});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `zal-${sheet}-${today()}.csv`; a.click();
+}
+
+// Отправка очереди в Apps Script, когда есть сеть
+let syncing = false;
+async function sync(loud){
+  if (!S.url || !S.queue.length || syncing || !navigator.onLine) return;
+  syncing = true; const batch = S.queue.slice(0, 200);
+  try{
+    const r = await fetch(S.url, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify({token: S.token, rows: batch})});
+    const j = await r.json(); if (!j.ok) throw new Error(j.error || 'ошибка');
+    S.queue.splice(0, batch.length); save();
+    if (loud) alert('Отправлено: ' + batch.length);
+  }catch(e){ if (loud) alert('Не отправилось: ' + e.message); }
+  syncing = false; render();
+}
+addEventListener('online', () => sync());
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+render(); sync();
+</script>
+</body>
+</html>
