@@ -93,7 +93,7 @@ function newDraft(di){
 
 function render(){
   $('nav').innerHTML = TABS.map(([k, t]) => `<button class="${k === tab ? 'on' : ''}" onclick="tab='${k}';render()">${t}</button>`).join('');
-  $('sync').textContent = S.url ? (S.queue.length ? `В очереди в таблицу: ${S.queue.length}` : 'Таблица: всё отправлено') : '';
+  $('sync').textContent = S.url ? (S.queue.length ? `В очереди в таблицу: ${S.queue.length}` : 'Таблица: всё отправлено') : 'Таблица не подключена (Ещё)';
   $('app').innerHTML = ({w: vWork, c: vCardio, b: vBody, p: vProg, s: vMore})[tab]();
 }
 
@@ -109,7 +109,7 @@ function vWork(){
   }
   const day = S.program.days[draft.di];
   const cards = draft.items.map((e, i) => exCard(e, i)).join('');
-  return `<div class="card"><h2>${esc(day.name)}</h2><div class="mute">${draft.date} · неделя ${weekNo()}</div>
+  return `<div class="card"><h2>${esc(day.name)}</h2><label>Дата</label><input type="date" value="${draft.date}" max="${today()}" onchange="draft.date=this.value||today()"><div class="mute">неделя ${weekNo()}</div>
     ${day.note ? `<div class="note">${esc(day.note)}</div>` : ''}
     ${isDeload() ? '<div class="note">Разгрузка: −30% веса, 2 подхода.</div>' : ''}</div>
     ${cards}
@@ -155,7 +155,7 @@ function saveWorkout(){
   const items = draft.items.map(e => ({name: e.name, bar: e.bar, sets: e.sets.filter(s => num(s.w) !== null || num(s.r) !== null).map(s => ({w: s.w, r: s.r}))})).filter(e => e.sets.length);
   if (!items.length){ alert('Нет ни одного заполненного подхода'); return; }
   const day = S.program.days[draft.di].name;
-  S.workouts.push({date: draft.date, day, items});
+  S.workouts.push({date: draft.date, day, items}); S.workouts.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
   items.forEach(e => e.sets.forEach((s, k) => {
     const w = num(s.w);
     S.queue.push({sheet: 'Тренировки', row: [draft.date, day, e.name, k+1, w, e.bar || '', w !== null && e.bar ? w + Number(e.bar) : w, num(s.r)]});
@@ -174,6 +174,7 @@ function parseCardio(s){ const p = String(s).split('-').map(num); return {min: p
 function vCardio(){
   const rows = S.cardio.slice(-10).reverse().map(c => `<tr><td>${c.date}</td><td>${esc(c.kind)}</td><td>${c.min ?? ''} мин</td><td>${c.incl ?? ''}</td><td>${c.speed ?? ''}</td><td>${c.km ?? ''}</td></tr>`).join('');
   return `<div class="card"><h2>Кардио</h2>
+    <label>Дата</label><input id="cd" type="date" value="${today()}" max="${today()}">
     <label>Вид</label><select id="ck"><option>Ходьба в наклон</option><option>Велотренажёр</option><option>Эллипс</option><option>Море</option><option>Растяжка</option></select>
     <label>Минуты-наклон-скорость-км</label><input id="cr" placeholder="30-3-6-3" oninput="$('cp').textContent=fmtC(parseCardio(this.value))">
     <div class="mute" id="cp"></div>
@@ -184,8 +185,8 @@ function vCardio(){
 function fmtC(c){ return [c.min !== null && c.min + ' мин', c.incl !== null && 'наклон ' + c.incl, c.speed !== null && c.speed + ' км/ч', c.km !== null && c.km + ' км'].filter(Boolean).join(' · '); }
 function saveCardio(){
   const raw = $('cr').value.trim(), c = parseCardio(raw); if (c.min === null){ alert('Нужны хотя бы минуты'); return; }
-  const r = Object.assign({date: today(), kind: $('ck').value, raw, note: $('cn').value}, c);
-  S.cardio.push(r); S.queue.push({sheet: 'Кардио', row: [r.date, r.kind, r.min, r.incl, r.speed, r.km, r.note]}); save(); render(); sync();
+  const r = Object.assign({date: $('cd').value || today(), kind: $('ck').value, raw, note: $('cn').value}, c);
+  S.cardio.push(r); S.cardio.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0); S.queue.push({sheet: 'Кардио', row: [r.date, r.kind, r.min, r.incl, r.speed, r.km, r.note]}); save(); render(); sync();
 }
 
 // Вес тела и замеры
@@ -236,14 +237,14 @@ function saveProg(){
 function vMore(){
   return `<div class="card"><h2>Отправить Тренеру</h2><div class="mute">Откроется Telegram (или другое приложение) с готовым текстом: тренировки, кардио, вес и замеры.</div>
     <button class="btn" onclick="shareText(report(0))">За сегодня</button><button class="btn sec" onclick="shareText(report(6))">За 7 дней</button></div>
-    <details class="card"><summary class="mute">Google Таблица (необязательно)</summary><div class="mute">Адрес веб-приложения Apps Script из таблицы (см. README) и ключ.</div>
+    <div class="card"><h2>Google Таблица</h2><div class="mute">Адрес веб-приложения из таблицы (заканчивается на /exec). Ключ, если задан в скрипте.</div>
     <label>Адрес</label><input id="surl" value="${esc(S.url)}" placeholder="https://script.google.com/macros/s/.../exec">
     <label>Ключ</label><input id="stok" value="${esc(S.token)}">
     <button class="btn" onclick="S.url=$('surl').value.trim();S.token=$('stok').value.trim();save();sync(true)">Сохранить и отправить</button>
-    <div class="mute">В очереди: ${S.queue.length}</div></details>
+    <div class="mute">В очереди: ${S.queue.length}</div></div>
     <div class="card"><h2>Экспорт CSV</h2>
     <button class="btn sec" onclick="csv('Тренировки')">Тренировки</button><button class="btn sec" onclick="csv('Кардио')">Кардио</button><button class="btn sec" onclick="csv('Тело')">Вес и замеры</button></div>
-    <div class="card mute">Данные живут на этом телефоне. Записей: тренировок ${S.workouts.length}, кардио ${S.cardio.length}, замеров ${S.body.length}.</div>`;
+    <div class="card mute">Данные живут на этом телефоне и в вашей таблице. Записей: тренировок ${S.workouts.length}, кардио ${S.cardio.length}, замеров ${S.body.length}.</div>`;
 }
 // Текст для Тренера за последние days дней (0 = сегодня)
 function report(days){

@@ -1,5 +1,5 @@
-// Вставить в таблицу Стаса: Расширения → Apps Script. Затем Настройки проекта → Свойства скрипта: TOKEN = любой длинный ключ.
-// Развернуть → Новое развёртывание → Веб-приложение, выполнять от моего имени, доступ: все. Адрес /exec и ключ ввести в приложении (вкладка «Ещё»).
+// Вставить в таблицу: Расширения → Apps Script. Развернуть → Новое развёртывание → Веб-приложение, запуск от моего имени, доступ: все.
+// Адрес /exec ввести в приложении (вкладка «Ещё»). Ключ необязателен: если задать свойство скрипта TOKEN, приложение должно прислать тот же ключ.
 const HEAD = {
   'Тренировки': ['дата', 'день', 'упражнение', 'подход', 'вес без грифа, кг', 'гриф, кг', 'всего, кг', 'повторы'],
   'Кардио': ['дата', 'вид', 'минуты', 'наклон', 'скорость', 'км', 'заметка'],
@@ -9,7 +9,8 @@ function doPost(e) {
   const out = o => ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
   try {
     const body = JSON.parse(e.postData.contents);
-    if (body.token !== PropertiesService.getScriptProperties().getProperty('TOKEN')) return out({ok: false, error: 'ключ'});
+    const key = PropertiesService.getScriptProperties().getProperty('TOKEN');
+    if (key && body.token !== key) return out({ok: false, error: 'ключ'});
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const lock = LockService.getScriptLock(); lock.waitLock(20000);
     body.rows.forEach(r => {
