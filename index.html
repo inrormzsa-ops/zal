@@ -93,7 +93,7 @@ function newDraft(di){
 
 function render(){
   $('nav').innerHTML = TABS.map(([k, t]) => `<button class="${k === tab ? 'on' : ''}" onclick="tab='${k}';render()">${t}</button>`).join('');
-  $('sync').textContent = S.url ? (S.queue.length ? `В очереди в таблицу: ${S.queue.length}` : 'Таблица: всё отправлено') : 'Таблица не подключена (Ещё)';
+  $('sync').textContent = S.url ? (S.queue.length ? `В очереди в таблицу: ${S.queue.length}` : 'Таблица: всё отправлено') : '';
   $('app').innerHTML = ({w: vWork, c: vCardio, b: vBody, p: vProg, s: vMore})[tab]();
 }
 
@@ -104,7 +104,8 @@ function vWork(){
     return `<div class="card"><h2>Неделя ${weekNo()}${isDeload() ? ': разгрузка' : ''}</h2>
       ${di < 0 ? '<div class="mute">Сегодня воскресенье, выходной.</div>' : ''}
       ${isDeload() ? '<div class="note">Разгрузочная неделя: вес −30%, по 2 подхода. Приложение уже подставило.</div>' : ''}
-      ${pick}</div>`;
+      ${pick}</div>
+      ${S.workouts.some(w => w.date === today()) ? `<button class="btn" onclick="shareText(report(0))">Отправить Тренеру сегодняшнее</button>` : ''}`;
   }
   const day = S.program.days[draft.di];
   const cards = draft.items.map((e, i) => exCard(e, i)).join('');
@@ -233,14 +234,31 @@ function saveProg(){
 
 // Ещё: таблица, экспорт
 function vMore(){
-  return `<div class="card"><h2>Google Таблица</h2><div class="mute">Адрес веб-приложения Apps Script из таблицы (см. README) и ключ.</div>
+  return `<div class="card"><h2>Отправить Тренеру</h2><div class="mute">Откроется Telegram (или другое приложение) с готовым текстом: тренировки, кардио, вес и замеры.</div>
+    <button class="btn" onclick="shareText(report(0))">За сегодня</button><button class="btn sec" onclick="shareText(report(6))">За 7 дней</button></div>
+    <details class="card"><summary class="mute">Google Таблица (необязательно)</summary><div class="mute">Адрес веб-приложения Apps Script из таблицы (см. README) и ключ.</div>
     <label>Адрес</label><input id="surl" value="${esc(S.url)}" placeholder="https://script.google.com/macros/s/.../exec">
     <label>Ключ</label><input id="stok" value="${esc(S.token)}">
     <button class="btn" onclick="S.url=$('surl').value.trim();S.token=$('stok').value.trim();save();sync(true)">Сохранить и отправить</button>
-    <div class="mute">В очереди: ${S.queue.length}</div></div>
+    <div class="mute">В очереди: ${S.queue.length}</div></details>
     <div class="card"><h2>Экспорт CSV</h2>
     <button class="btn sec" onclick="csv('Тренировки')">Тренировки</button><button class="btn sec" onclick="csv('Кардио')">Кардио</button><button class="btn sec" onclick="csv('Тело')">Вес и замеры</button></div>
-    <div class="card mute">Данные живут на телефоне (localStorage) и в вашей таблице. Записей: тренировок ${S.workouts.length}, кардио ${S.cardio.length}, замеров ${S.body.length}.</div>`;
+    <div class="card mute">Данные живут на этом телефоне. Записей: тренировок ${S.workouts.length}, кардио ${S.cardio.length}, замеров ${S.body.length}.</div>`;
+}
+// Текст для Тренера за последние days дней (0 = сегодня)
+function report(days){
+  const from = new Date(new Date(today()) - days * 864e5).toISOString().slice(0, 10), inR = x => x.date >= from;
+  const W = S.workouts.filter(inR), C = S.cardio.filter(inR), B = S.body.filter(inR);
+  const out = [days ? `Журнал зала с ${from} по ${today()}` : `Журнал зала, ${today()}`];
+  W.forEach(w => { out.push('', `${w.date}, ${w.day}`); w.items.forEach(e => out.push(`${e.name}${e.bar ? ` (блины, гриф ${e.bar})` : ''}: ` + e.sets.map(s => `${s.w || '0'}×${s.r || '?'}`).join(', '))); });
+  if (C.length){ out.push('', 'Кардио'); C.forEach(c => out.push(`${c.date} ${c.kind}: ${fmtC(c)}${c.note ? ', ' + c.note : ''}`)); }
+  if (B.length){ out.push('', 'Вес и замеры'); B.forEach(b => out.push(`${b.date}: ` + BODY.filter(([k]) => b[k] !== null && b[k] !== undefined && b[k] !== '').map(([k, t]) => `${t} ${b[k]}`).join(', ') + (b.note ? ', ' + b.note : ''))); }
+  return out.length > 1 ? out.join('\n') : '';
+}
+async function shareText(t){
+  if (!t){ alert('За этот период записей нет'); return; }
+  if (navigator.share){ try { await navigator.share({text: t}); return; } catch(e){ if (e.name === 'AbortError') return; } }
+  try { await navigator.clipboard.writeText(t); alert('Текст скопирован, вставьте его в чат с Тренером'); } catch(e){ prompt('Скопируйте текст', t); }
 }
 function rowsFor(sheet){
   if (sheet === 'Тренировки') return S.workouts.flatMap(w => w.items.flatMap(e => e.sets.map((s, k) => [w.date, w.day, e.name, k+1, num(s.w), e.bar || '', num(s.w) !== null && e.bar ? num(s.w) + Number(e.bar) : num(s.w), num(s.r)])));
