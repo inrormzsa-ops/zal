@@ -292,8 +292,13 @@ addEventListener('online', () => sync());
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 // Подключение таблицы ссылкой: ...?t=<адрес /exec>
 const linkUrl = new URLSearchParams(location.search).get('t');
-if (linkUrl && /^https:\/\/script\.google\.com\/.+\/exec$/.test(linkUrl)){ S.url = linkUrl; save(); history.replaceState(null, '', location.pathname); tab = 's'; }
-render(); sync(!!linkUrl);
+let linked = false;
+if (linkUrl) history.replaceState(null, '', location.pathname);
+if (linkUrl && /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(linkUrl) && (!S.url || S.url === linkUrl || confirm('Заменить подключённую таблицу на другую? Записи будут уходить по новому адресу:\n' + linkUrl))){
+  if (S.url !== linkUrl) S.token = '';
+  S.url = linkUrl; save(); tab = 's'; linked = true;
+}
+render(); sync(linked);
 </script>
 </body>
 </html>
