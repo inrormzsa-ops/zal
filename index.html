@@ -275,19 +275,25 @@ function csv(sheet){
 // Отправка очереди в Apps Script, когда есть сеть
 let syncing = false;
 async function sync(loud){
-  if (!S.url || !S.queue.length || syncing || !navigator.onLine) return;
+  if (syncing) return;
+  if (!S.url){ if (loud) alert('Вставьте адрес таблицы (заканчивается на /exec)'); return; }
+  if (!navigator.onLine){ if (loud) alert('Адрес сохранён. Нет интернета, отправлю, когда появится'); return; }
+  if (!S.queue.length && !loud) return;
   syncing = true; const batch = S.queue.slice(0, 200);
   try{
     const r = await fetch(S.url, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify({token: S.token, rows: batch})});
     const j = await r.json(); if (!j.ok) throw new Error(j.error || 'ошибка');
     S.queue.splice(0, batch.length); save();
-    if (loud) alert('Отправлено: ' + batch.length);
+    if (loud) alert(batch.length ? 'Отправлено в таблицу: ' + batch.length : 'Таблица подключена. Записей для отправки пока нет');
   }catch(e){ if (loud) alert('Не отправилось: ' + e.message); }
   syncing = false; render();
 }
 addEventListener('online', () => sync());
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
-render(); sync();
+// Подключение таблицы ссылкой: ...?t=<адрес /exec>
+const linkUrl = new URLSearchParams(location.search).get('t');
+if (linkUrl && /^https:\/\/script\.google\.com\/.+\/exec$/.test(linkUrl)){ S.url = linkUrl; save(); history.replaceState(null, '', location.pathname); tab = 's'; }
+render(); sync(!!linkUrl);
 </script>
 </body>
 </html>
