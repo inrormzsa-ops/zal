@@ -22,7 +22,7 @@ h2{font-size:19px;margin:4px 0 8px}
 .mute{color:var(--mute);font-size:14px}
 .note{background:#2a2414;border:1px solid #5a4a1e;color:#ffe0a3;border-radius:10px;padding:10px;margin:8px 0;font-size:15px}
 .hint{background:#15281a;border:1px solid #2e6b3a;color:#bdf5c6;border-radius:10px;padding:8px 10px;margin-top:8px;font-size:15px}
-.set{display:grid;grid-template-columns:34px 1fr 1fr 56px;gap:8px;align-items:center;margin-top:8px}
+.set{display:grid;grid-template-columns:1fr 1fr 1fr 56px;gap:8px;align-items:center;margin-top:8px}
 .set .n{color:var(--mute);text-align:center}
 input,select,textarea{width:100%;background:#0d1014;color:var(--tx);border:1px solid var(--line);border-radius:10px;font-size:20px;padding:12px 10px}
 textarea{font-size:14px;min-height:220px;font-family:ui-monospace,monospace}
@@ -32,7 +32,10 @@ label{display:block;font-size:13px;color:var(--mute);margin:8px 0 2px}
 .go{background:#26303b;color:var(--tx);border:0;border-radius:10px;height:50px;font-size:22px}
 .go.done{background:var(--ok);color:#06210a}
 .last{font-size:14px;color:var(--acc);margin-top:2px}
-.tot{font-size:13px;color:var(--mute);grid-column:2/4;margin-top:-4px}
+.tot{font-size:13px;color:var(--mute);grid-column:1/4;margin-top:-4px}
+.tot:empty{display:none}
+.set.head{margin-top:10px;font-size:12px;color:var(--mute)}
+.set.head span{padding-left:4px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 8px}
 .row{display:flex;gap:8px}.row>*{flex:1}
 img.ex{max-width:100%;max-height:160px;border-radius:8px;margin-top:6px;background:#fff}
@@ -83,19 +86,18 @@ function lastLine(name){
 }
 function round25(x){ return Math.round(x / 2.5) * 2.5; }
 
+// Строка = N подходов с одинаковыми повторами и весом; в журнал разворачивается в отдельные подходы.
+function toRows(sets){ const out = []; sets.forEach(s => { const l = out[out.length-1]; if (l && l.w === s.w && l.r === s.r) l.n = String(num(l.n) + 1); else out.push({n: '1', r: s.r, w: s.w, done: false}); }); return out; }
+function toSets(rows){ return rows.flatMap(x => Array.from({length: Math.max(0, Math.min(20, Math.round(num(x.n) || 0)))}, () => ({w: x.w, r: x.r}))); }
 function exObj(e){ return {name: e[0], sets: e[1], reps: e[2], bar: e[3] ?? null, img: e[4] || ''}; }
 
 function newDraft(di){
   const day = S.program.days[di], deload = isDeload();
   const items = day.ex.map(exObj).map(e => {
-    const last = lastFor(e.name), n = deload ? 2 : e.sets;
-    const sets = Array.from({length: n}, (_, k) => {
-      const ls = last && (last.sets[k] || last.sets[last.sets.length-1]);
-      let w = ls ? ls.w : '';
-      if (deload && num(w) !== null) w = String(round25(num(w) * 0.7));
-      return {w: w, r: ls ? ls.r : '', done: false};
-    });
-    return Object.assign(e, {sets, prevUp: last ? readyToAdd(last.sets, e.reps) : false});
+    const last = lastFor(e.name);
+    let rows = last ? toRows(last.sets) : [{n: String(e.sets), r: '', w: '', done: false}];
+    if (deload){ const f = rows[0], w = num(f.w); rows = [{n: '2', r: f.r, w: w === null ? '' : String(round25(w * 0.7)), done: false}]; }
+    return Object.assign(e, {rows, prevUp: last ? readyToAdd(last.sets, e.reps) : false});
   });
   return {date: today(), di, items, extra: []};
 }
@@ -128,41 +130,42 @@ function vWork(){
     <button class="btn sec" onclick="if(confirm('Выйти без сохранения?')){draft=null;render()}">Отмена</button>`;
 }
 
+function totTxt(e, w){ w = num(w); return e.bar && w !== null ? `блины ${w} / всего с грифом ${w + Number(e.bar)} кг` : ''; }
 function exCard(e, i){
-  const rows = e.sets.map((s, k) => {
-    const tot = e.bar && num(s.w) !== null ? `<div class="tot">блины ${num(s.w)} / всего с грифом ${num(s.w) + Number(e.bar)} кг</div>` : '';
-    return `<div class="set"><span class="n">${k+1}</span>
-      <input inputmode="decimal" placeholder="${e.bar ? 'блины, кг' : 'кг'}" value="${esc(s.w)}" oninput="setv(${i},${k},'w',this.value)">
-      <input inputmode="numeric" placeholder="повт." value="${esc(s.r)}" oninput="setv(${i},${k},'r',this.value)">
-      <button class="go ${s.done ? 'done' : ''}" onclick="doneSet(${i},${k})">✓</button>${tot}</div>`;
-  }).join('');
-  const up = readyToAdd(e.sets, e.reps);
+  const rows = e.rows.map((x, k) => `<div class="set">
+      <input inputmode="numeric" placeholder="подх." value="${esc(x.n)}" oninput="setv(${i},${k},'n',this.value)">
+      <input inputmode="numeric" placeholder="повт." value="${esc(x.r)}" oninput="setv(${i},${k},'r',this.value)">
+      <input inputmode="decimal" placeholder="${e.bar ? 'блины' : 'кг'}" value="${esc(x.w)}" oninput="setv(${i},${k},'w',this.value)">
+      <button class="go ${x.done ? 'done' : ''}" onclick="doneSet(${i},${k})">✓</button><div class="tot">${totTxt(e, x.w)}</div></div>`).join('');
+  const up = readyToAdd(toSets(e.rows), e.reps);
   return `<div class="card" id="ex${i}"><h2>${i+1}. ${esc(e.name)}</h2>
-    <div class="mute">${e.sets.length}×${esc(e.reps)}${e.bar ? ` · гриф ${e.bar} кг (вес пишется без грифа)` : ''}</div>
+    <div class="mute">${typeof e.sets === 'number' ? e.sets + '×' : ''}${esc(e.reps)}${e.bar ? ` · гриф ${e.bar} кг (вес пишется без грифа)` : ''}</div>
     ${lastLine(e.name)}
     ${e.img ? `<img class="ex" src="${esc(e.img)}" alt="">` : ''}
     ${e.prevUp ? '<div class="hint">Прошлый раз все подходы по верху: сегодня можно +2,5–5 кг.</div>' : ''}
+    <div class="set head"><span>подходы</span><span>повторы</span><span>${e.bar ? 'блины, кг' : 'вес, кг'}</span><span></span></div>
     ${rows}
     <div id="up${i}">${up ? '<div class="hint">Все подходы по 12: в следующий раз +2,5–5 кг.</div>' : ''}</div>
-    <button class="btn sec" style="padding:10px" onclick="addSet(${i})">+ подход</button></div>`;
+    <div class="row"><button class="btn sec" style="padding:10px" onclick="addRow(${i})">+ строка</button>${e.rows.length > 1 ? `<button class="btn sec" style="padding:10px" onclick="delRow(${i})">− строка</button>` : ''}</div></div>`;
 }
 
 function setv(i, k, f, v){
-  const e = draft.items[i]; e.sets[k][f] = v;
-  if (f === 'w' && e.bar){ const t = document.querySelectorAll(`#ex${i} .tot`)[k]; if (t) t.textContent = num(v) === null ? '' : `блины ${num(v)} / всего с грифом ${num(v) + Number(e.bar)} кг`; }
-  $('up' + i).innerHTML = readyToAdd(e.sets, e.reps) ? '<div class="hint">Все подходы по 12: в следующий раз +2,5–5 кг.</div>' : '';
+  const e = draft.items[i]; e.rows[k][f] = v;
+  if (f === 'w'){ const t = document.querySelectorAll(`#ex${i} .tot`)[k]; if (t) t.textContent = totTxt(e, v); }
+  $('up' + i).innerHTML = readyToAdd(toSets(e.rows), e.reps) ? '<div class="hint">Все подходы по 12: в следующий раз +2,5–5 кг.</div>' : '';
 }
-function doneSet(i, k){ draft.items[i].sets[k].done = !draft.items[i].sets[k].done; render(); if (draft.items[i].sets[k].done) startRest(i === 0 ? S.program.restFirst : S.program.rest); }
-function addSet(i){ const e = draft.items[i], l = e.sets[e.sets.length-1] || {w: '', r: ''}; e.sets.push({w: l.w, r: '', done: false}); render(); }
+function doneSet(i, k){ const x = draft.items[i].rows[k]; x.done = !x.done; render(); if (x.done) startRest(i === 0 ? S.program.restFirst : S.program.rest); }
+function addRow(i){ const e = draft.items[i], l = e.rows[e.rows.length-1] || {n: '1', w: '', r: ''}; e.rows.push({n: '1', w: l.w, r: l.r, done: false}); render(); }
+function delRow(i){ const e = draft.items[i]; if (e.rows.length > 1){ e.rows.pop(); render(); } }
 function addExtra(){
   const name = $('xname').value.trim(); if (!name) return;
   const n = Math.max(1, num($('xsets').value) || 3), bar = num($('xbar').value);
   const last = lastFor(name);
-  draft.items.push({name, reps: '8-12', bar, img: '', prevUp: false, extra: true, sets: Array.from({length: n}, (_, k) => ({w: last?.sets[k]?.w ?? '', r: '', done: false}))});
+  draft.items.push({name, reps: '8-12', bar, img: '', prevUp: false, extra: true, rows: [{n: String(n), r: '', w: last?.sets[0]?.w ?? '', done: false}]});
   render();
 }
 function saveWorkout(){
-  const items = draft.items.map(e => ({name: e.name, bar: e.bar, sets: e.sets.filter(s => num(s.w) !== null || num(s.r) !== null).map(s => ({w: s.w, r: s.r}))})).filter(e => e.sets.length);
+  const items = draft.items.map(e => ({name: e.name, bar: e.bar, sets: toSets(e.rows).filter(s => num(s.w) !== null || num(s.r) !== null).map(s => ({w: s.w, r: s.r}))})).filter(e => e.sets.length);
   if (!items.length){ alert('Нет ни одного заполненного подхода'); return; }
   const day = S.program.days[draft.di].name;
   S.workouts.push({date: draft.date, day, items}); S.workouts.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
