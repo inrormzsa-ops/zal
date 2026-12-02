@@ -31,6 +31,7 @@ label{display:block;font-size:13px;color:var(--mute);margin:8px 0 2px}
 .btn.sec{background:#26303b;color:var(--tx)}
 .go{background:#26303b;color:var(--tx);border:0;border-radius:10px;height:50px;font-size:22px}
 .go.done{background:var(--ok);color:#06210a}
+.last{font-size:14px;color:var(--acc);margin-top:2px}
 .tot{font-size:13px;color:var(--mute);grid-column:2/4;margin-top:-4px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 8px}
 .row{display:flex;gap:8px}.row>*{flex:1}
@@ -71,7 +72,15 @@ function dayIndex(){ const g = new Date().getDay(); return g === 0 ? -1 : g - 1;
 // Порог подсказки: верх диапазона, но не меньше 12; "до отказа", "максимум" без подсказки.
 function topReps(reps){ const m = String(reps).match(/\d+/g); return m ? Math.max(12, Number(m[m.length-1])) : null; }
 function readyToAdd(sets, reps){ const t = topReps(reps); const f = sets.filter(s => num(s.r) !== null); return t !== null && f.length > 0 && f.length === sets.length && f.every(s => num(s.r) >= t); }
-function lastFor(name){ for (let i = S.workouts.length - 1; i >= 0; i--){ const it = S.workouts[i].items.find(x => x.name === name); if (it) return it; } return null; }
+function lastEntry(name){ for (let i = S.workouts.length - 1; i >= 0; i--){ const it = S.workouts[i].items.find(x => x.name === name); if (it) return {date: S.workouts[i].date, it}; } return null; }
+function lastFor(name){ const l = lastEntry(name); return l ? l.it : null; }
+// Одна строка «прошлый раз»: дата, подходы, вес и повторы.
+function lastLine(name){
+  const l = lastEntry(name); if (!l) return '';
+  const ss = l.it.sets, d = l.date.slice(8, 10) + '.' + l.date.slice(5, 7), ws = ss.map(s => num(s.w)), n = ss.length + ' подх.';
+  const body = ws.every(w => w === ws[0]) ? `${n} · ${ws[0] ?? 0} кг × ${ss.map(s => s.r || '?').join('/')}` : `${n} · ` + ss.map(s => `${num(s.w) ?? 0}×${s.r || '?'}`).join(', ');
+  return `<div class="last">Прошлый раз ${d}: ${esc(body)}</div>`;
+}
 function round25(x){ return Math.round(x / 2.5) * 2.5; }
 
 function exObj(e){ return {name: e[0], sets: e[1], reps: e[2], bar: e[3] ?? null, img: e[4] || ''}; }
@@ -130,6 +139,7 @@ function exCard(e, i){
   const up = readyToAdd(e.sets, e.reps);
   return `<div class="card" id="ex${i}"><h2>${i+1}. ${esc(e.name)}</h2>
     <div class="mute">${e.sets.length}×${esc(e.reps)}${e.bar ? ` · гриф ${e.bar} кг (вес пишется без грифа)` : ''}</div>
+    ${lastLine(e.name)}
     ${e.img ? `<img class="ex" src="${esc(e.img)}" alt="">` : ''}
     ${e.prevUp ? '<div class="hint">Прошлый раз все подходы по верху: сегодня можно +2,5–5 кг.</div>' : ''}
     ${rows}
