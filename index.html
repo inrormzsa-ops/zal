@@ -54,7 +54,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td{border-bottom:1px so
 <div id="timer"><span>Отдых</span><b id="tleft">90</b><span style="flex:1"></span><button onclick="addRest(30)">+30</button><button onclick="stopRest()">Стоп</button></div>
 <script src="program.js"></script>
 <script>
-const KEY = 'zal-v1', APP_VER = 8;
+const KEY = 'zal-v1', APP_VER = 9;
 const TABS = [['w','Тренировка'],['c','Кардио'],['b','Тело'],['p','Программа'],['s','Ещё']];
 let S = load(), tab = 'w', draft = null, timerEnd = 0, timerId = 0;
 
@@ -89,6 +89,18 @@ function round25(x){ return Math.round(x / 2.5) * 2.5; }
 // Строка = N подходов с одинаковыми повторами и весом; в журнал разворачивается в отдельные подходы.
 function toRows(sets){ const out = []; sets.forEach(s => { const l = out[out.length-1]; if (l && l.w === s.w && l.r === s.r) l.n = String(num(l.n) + 1); else out.push({n: '1', r: s.r, w: s.w, done: false}); }); return out; }
 function toSets(rows){ return rows.flatMap(x => Array.from({length: Math.max(0, Math.min(20, Math.round(num(x.n) || 0)))}, () => ({w: x.w, r: x.r}))); }
+const WALK = 'Ходьба в наклон';
+// Км по времени и скорости, если не вписаны руками.
+function walkKm(w){ const m = num(w.min), v = num(w.speed); return num(w.km) ?? (m !== null && v !== null ? Math.round(m / 60 * v * 100) / 100 : null); }
+function walkCard(){
+  const w = draft.walk, f = (k, t, ph) => `<div><label>${t}</label><input inputmode="decimal" placeholder="${ph}" value="${esc(w[k] ?? '')}" oninput="draft.walk.${k}=this.value;$('wkm').placeholder=walkKm({...draft.walk,km:''}) ?? 'км'"></div>`;
+  const last = [...S.cardio].reverse().find(c => c.kind === WALK);
+  return `<div class="card"><h2>Ходьба</h2>
+    ${last ? `<div class="last">Прошлый раз ${last.date.slice(8,10)}.${last.date.slice(5,7)}: ${esc(fmtC(last))}</div>` : ''}
+    <div class="grid2">${f('min', 'Общее время, мин', 'мин')}${f('incl', 'Уклон', '%')}${f('speed', 'Скорость, км/ч', 'км/ч')}
+    <div><label>Всего, км</label><input id="wkm" inputmode="decimal" placeholder="${walkKm({...w, km: ''}) ?? 'км'}" value="${esc(w.km)}" oninput="draft.walk.km=this.value"></div></div>
+    <div class="mute">Км можно не вписывать: посчитаю из времени и скорости.</div></div>`;
+}
 function exObj(e){ return {name: e[0], sets: e[1], reps: e[2], bar: e[3] ?? null, img: e[4] || ''}; }
 
 function newDraft(di){
@@ -99,7 +111,10 @@ function newDraft(di){
     if (deload){ const f = rows[0], w = num(f.w); rows = [{n: '2', r: f.r, w: w === null ? '' : String(round25(w * 0.7)), done: false}]; }
     return Object.assign(e, {rows, prevUp: last ? readyToAdd(last.sets, e.reps) : false});
   });
-  return {date: today(), di, items, extra: []};
+  const lw = [...S.cardio].reverse().find(c => c.kind === WALK);
+  const walk = {min: '', incl: lw?.incl ?? '', speed: lw?.speed ?? '', km: ''};
+  if (lw?.min != null) walk.min = String(lw.min);
+  return {date: today(), di, items, extra: [], walk};
 }
 
 function render(){
@@ -124,6 +139,7 @@ function vWork(){
     ${day.note ? `<div class="note">${esc(day.note)}</div>` : ''}
     ${isDeload() ? '<div class="note">Разгрузка: −30% веса, 2 подхода.</div>' : ''}</div>
     ${cards}
+    ${walkCard()}
     <div class="card"><label>Упражнение не по плану</label><input id="xname" placeholder="Название"><div class="row"><div><label>Подходы</label><input id="xsets" inputmode="numeric" value="3"></div><div><label>Гриф, кг</label><input id="xbar" inputmode="decimal" placeholder="нет"></div></div>
     <button class="btn sec" onclick="addExtra()">+ Добавить</button></div>
     <button class="btn" onclick="saveWorkout()">Сохранить тренировку</button>
@@ -166,8 +182,15 @@ function addExtra(){
 }
 function saveWorkout(){
   const items = draft.items.map(e => ({name: e.name, bar: e.bar, sets: toSets(e.rows).filter(s => num(s.w) !== null || num(s.r) !== null).map(s => ({w: s.w, r: s.r}))})).filter(e => e.sets.length);
-  if (!items.length){ alert('Нет ни одного заполненного подхода'); return; }
+  const wk = draft.walk, wMin = num(wk.min);
+  if (!items.length && wMin === null){ alert('Нет ни одного заполненного подхода'); return; }
   const day = S.program.days[draft.di].name;
+  if (wMin !== null){
+    const c = {date: draft.date, kind: WALK, raw: '', note: day, min: wMin, incl: num(wk.incl), speed: num(wk.speed), km: walkKm(wk)};
+    S.cardio.push(c); S.cardio.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+    S.queue.push({sheet: 'Кардио', row: [c.date, c.kind, c.min, c.incl, c.speed, c.km, c.note]});
+  }
+  if (!items.length){ save(); draft = null; stopRest(); render(); sync(); alert('Ходьба сохранена'); return; }
   S.workouts.push({date: draft.date, day, items}); S.workouts.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
   items.forEach(e => e.sets.forEach((s, k) => {
     const w = num(s.w);
