@@ -54,7 +54,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td{border-bottom:1px so
 <div id="timer"><span>Отдых</span><b id="tleft">90</b><span style="flex:1"></span><button onclick="addRest(30)">+30</button><button onclick="stopRest()">Стоп</button></div>
 <script src="program.js"></script>
 <script>
-const KEY = 'zal-v1';
+const KEY = 'zal-v1', APP_VER = 8;
 const TABS = [['w','Тренировка'],['c','Кардио'],['b','Тело'],['p','Программа'],['s','Ещё']];
 let S = load(), tab = 'w', draft = null, timerEnd = 0, timerId = 0;
 
@@ -257,7 +257,7 @@ function vMore(){
     <div class="mute">В очереди: ${S.queue.length}</div></div>
     <div class="card"><h2>Экспорт CSV</h2>
     <button class="btn sec" onclick="csv('Тренировки')">Тренировки</button><button class="btn sec" onclick="csv('Кардио')">Кардио</button><button class="btn sec" onclick="csv('Тело')">Вес и замеры</button></div>
-    <div class="card mute">Данные живут на этом телефоне и в вашей таблице. Записей: тренировок ${S.workouts.length}, кардио ${S.cardio.length}, замеров ${S.body.length}.</div>`;
+    <div class="card mute">Версия приложения: ${APP_VER}. Данные живут на этом телефоне и в вашей таблице. Записей: тренировок ${S.workouts.length}, кардио ${S.cardio.length}, замеров ${S.body.length}.</div>`;
 }
 // Текст для Тренера за последние days дней (0 = сегодня)
 function report(days){
@@ -302,7 +302,12 @@ async function sync(loud){
   syncing = false; render();
 }
 addEventListener('online', () => sync());
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+// Новая версия приложения: один раз перезагрузить страницу, если не заполняется тренировка.
+if ('serviceWorker' in navigator){
+  const had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js', {updateViaCache: 'none'}).then(r => r.update());
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !draft) location.reload(); });
+}
 // Подключение таблицы ссылкой: ...?t=<адрес /exec>
 const linkUrl = new URLSearchParams(location.search).get('t');
 let linked = false;
