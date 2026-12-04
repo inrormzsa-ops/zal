@@ -40,7 +40,8 @@ label{display:block;font-size:13px;color:var(--mute);margin:8px 0 2px}
 .ref span{overflow-wrap:anywhere}.ref .tag{font-size:12px;color:var(--mute);text-align:center;line-height:1.2}
 .ref.plan{background:#13293a;color:#cfeeff}.ref.prev{background:#1f242c;color:var(--acc)}
 .ref .tw{color:#fff;font-weight:600;text-decoration:underline dotted;cursor:pointer}.ref .tw.empty{color:var(--mute);font-weight:400}
-.ref.ai{background:#1d2a14;color:#dff5c4}.recnote{font-size:14px;color:#dff5c4;background:#1d2a14;border-radius:8px;padding:6px 8px;margin-top:4px}
+.ref.ai{background:#1d2a14;color:#dff5c4}.ref.auto{background:#13293a;color:#cfeeff}.recnote.auto{background:#13293a;color:#cfeeff}
+.recnote{font-size:14px;color:#dff5c4;background:#1d2a14;border-radius:8px;padding:6px 8px;margin-top:4px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 8px}
 .row{display:flex;gap:8px}.row>*{flex:1}
 img.ex{max-width:100%;max-height:160px;border-radius:8px;margin-top:6px;background:#fff}
@@ -67,7 +68,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td{border-bottom:1px so
 <script src="program.js"></script>
 <script src="help.js"></script>
 <script>
-const KEY = 'zal-v1', APP_VER = 12;
+const KEY = 'zal-v1', APP_VER = 13;
 const TABS = [['w','Тренировка'],['c','Кардио'],['b','Тело'],['p','Программа'],['s','Ещё']];
 let S = load(), tab = 'w', draft = null, timerEnd = 0, timerId = 0;
 
@@ -89,6 +90,27 @@ function dayIndex(){ const g = new Date().getDay(); return g === 0 ? -1 : g - 1;
 function topReps(reps){ const m = String(reps).match(/\d+/g); return m ? Math.max(12, Number(m[m.length-1])) : null; }
 function readyToAdd(sets, reps){ const t = topReps(reps); const f = sets.filter(s => num(s.r) !== null); return t !== null && f.length > 0 && f.length === sets.length && f.every(s => num(s.r) >= t); }
 function lastEntry(name){ for (let i = S.workouts.length - 1; i >= 0; i--){ const it = S.workouts[i].items.find(x => x.name === name); if (it) return {date: S.workouts[i].date, it}; } return null; }
+function entriesFor(name, n){ const out = []; for (let i = S.workouts.length - 1; i >= 0 && out.length < n; i--){ const it = S.workouts[i].items.find(x => x.name === name); if (it) out.push({date: S.workouts[i].date, it}); } return out; }
+// Авто-рекомендация по истории (те же правила, что у Тренера ИИ в grok/TRENER.md): двойная прогрессия, не больше +10%,
+// падение ниже диапазона 2 раза подряд −5%, перерыв больше 10 дней −10%, разгрузка −30% и 2 подхода.
+function isDb(name){ return /гантел|мах|молот|француз/i.test(name) && !/блок/i.test(name); }
+function autoRec(e){
+  const [l, p] = entriesFor(e.name, 2); if (!l) return null;
+  const ws = l.it.sets.map(s => num(s.w)).filter(w => w !== null && w > 0); if (!ws.length) return null;
+  const w0 = Math.max(...ws), db = isDb(e.name), rnd = x => db ? Math.round(x) : round25(x);
+  const lo = (String(e.reps).match(/\d+/) || [])[0], below = it => lo && it.sets.length && it.sets.every(s => num(s.r) !== null && num(s.r) < Number(lo));
+  const gap = (new Date(today()) - new Date(l.date)) / 864e5;
+  let w = w0, note, sets = e.sets;
+  if (gap > 10){ w = rnd(w0 * 0.9); note = `перерыв ${Math.round(gap)} дн.: −10%`; }
+  else if (readyToAdd(l.it.sets, e.reps)){
+    const step = db ? (w0 >= 15 ? 2 : 1) : /жим ногами/i.test(e.name) ? (S.program.days.some(d => /бережно/i.test(d.note || '') && d.ex.some(x => x[0] === e.name)) ? 5 : 10) : w0 >= 40 ? 5 : 2.5;
+    w = Math.min(w0 + step, Math.max(w0 + (db ? 1 : 2.5), rnd(w0 * 1.1))); note = `прошлый раз все подходы по верху: +${w - w0} кг`;
+  }
+  else if (p && below(l.it) && below(p.it)){ w = rnd(w0 * 0.95); note = 'два раза ниже диапазона: −5%'; }
+  else note = 'вес тот же, цель — добрать повторы до верха';
+  if (isDeload()){ w = rnd(w * 0.7); sets = 2; note = 'разгрузка: −30%, 2 подхода'; }
+  return {w, sets, reps: e.reps, note, date: today(), auto: true};
+}
 function lastFor(name){ const l = lastEntry(name); return l ? l.it : null; }
 // Строки-справки над вводом, по колонкам подходы / повторы / вес: план (Тренер ИИ, иначе программа + свой вес) и прошлый раз.
 // Рекомендация Тренера (Grok) по названию упражнения; приходит из таблицы, лист «Рекомендации».
@@ -96,9 +118,9 @@ const norm = s => String(s ?? '').toLowerCase().replace(/ё/g, 'е').replace(/\s
 function recFor(name){ return (S.recs || []).find(x => norm(x.name) === norm(name)) || null; }
 function dm(d){ d = String(d || ''); return d.length >= 10 ? d.slice(8, 10) + '.' + d.slice(5, 7) : ''; }
 function refRows(e, i){
-  const rec = recFor(e.name), u = e.bar ? ' бл.' : ' кг';
-  if (rec) return `<div class="ref plan ai"><span>${esc(rec.sets || e.sets)}</span><span>${esc(rec.reps || e.reps)}</span><span class="tw" onclick="alert(${esc(JSON.stringify('Тренер (Grok), ' + dm(rec.date) + ':\n' + (rec.note || 'без комментария')))})">${num(rec.w) === null ? '—' : num(rec.w) + u}</span><span class="tag">Тренер ИИ<br>${dm(rec.date)}</span></div>`
-    + (rec.note ? `<div class="recnote">${esc(rec.note)}</div>` : '') + prevRow(e);
+  const rec = recFor(e.name) || autoRec(e), u = e.bar ? ' бл.' : ' кг';
+  if (rec) return `<div class="ref plan ${rec.auto ? 'auto' : 'ai'}"><span>${esc(rec.sets || e.sets)}</span><span>${esc(rec.reps || e.reps)}</span><span class="tw" onclick="alert(${esc(JSON.stringify((rec.auto ? 'Авто-расчёт по истории' : 'Тренер (Grok), ' + dm(rec.date)) + ':\n' + (rec.note || 'без комментария')))})">${num(rec.w) === null ? '—' : num(rec.w) + u}</span><span class="tag">${rec.auto ? 'авто' : 'Тренер ИИ<br>' + dm(rec.date)}</span></div>`
+    + (rec.note ? `<div class="recnote ${rec.auto ? 'auto' : ''}">${esc(rec.note)}</div>` : '') + prevRow(e);
   return planRow(e, i) + prevRow(e);
 }
 function planRow(e, i){
@@ -161,8 +183,12 @@ function newDraft(di){
   const items = day.ex.map(exObj).map((e, pi) => {
     const last = lastFor(e.name);
     let rows = last ? toRows(last.sets) : [{n: String(e.sets), r: '', w: e.tw ?? '', done: false}];
-    const rec = recFor(e.name), rw = rec ? num(rec.w) : null;
-    if (rec){ if (!last && num(rec.sets)) rows[0].n = String(num(rec.sets)); if (rw !== null) rows.forEach(x => x.w = String(rw)); }
+    const rec = recFor(e.name) || autoRec(e), rw = rec ? num(rec.w) : null;
+    if (rec){
+      if (rec.auto && deload) rows = [{n: '2', r: rows[0].r, w: '', done: false}];
+      else if (!last && num(rec.sets)) rows[0].n = String(num(rec.sets));
+      if (rw !== null) rows.forEach(x => { if (num(x.w) !== rw) x.r = ''; x.w = String(rw); });
+    }
     else if (deload){ const f = rows[0], w = num(f.w); rows = [{n: '2', r: f.r, w: w === null ? '' : String(round25(w * 0.7)), done: false}]; }
     return Object.assign(e, {pi, rows, prevUp: last ? readyToAdd(last.sets, e.reps) : false});
   });
@@ -212,7 +238,7 @@ function exCard(e, i){
   return `<div class="card" id="ex${i}"><h2>${i+1}. ${esc(e.name)}</h2>
     ${e.bar ? `<div class="mute">гриф ${e.bar} кг (вес пишется без грифа)</div>` : ''}
     ${howBlock(e, i)}
-    ${e.prevUp ? '<div class="hint">Прошлый раз все подходы по верху: сегодня можно +2,5–5 кг.</div>' : ''}
+    ${e.prevUp && !recFor(e.name) && !autoRec(e) ? '<div class="hint">Прошлый раз все подходы по верху: сегодня можно +2,5–5 кг.</div>' : ''}
     <div class="set head"><span>подходы</span><span>повторы</span><span>${e.bar ? 'блины, кг' : 'вес, кг'}</span><span></span></div>
     ${refRows(e, i)}
     ${rows}
