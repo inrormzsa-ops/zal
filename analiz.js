@@ -175,6 +175,7 @@ function vFood(){
     <div class="grid2"><div><label>Рост, см</label><input inputmode="numeric" value="${esc(g.h ?? '')}" onchange="S.goals.h=this.value;save();render()"></div><div><label>Возраст</label><input inputmode="numeric" value="${esc(g.age ?? '')}" onchange="S.goals.age=this.value;save();render()"></div>
     <div><label>Цель, кг</label><input inputmode="decimal" value="${esc(g.goalW ?? '')}" onchange="S.goals.goalW=this.value;save();render()"></div><div><label>Текущий вес</label><input disabled value="${T.w ?? 'внеси в «Тело»'}"></div>
     <div><label>Ккал вручную</label><input inputmode="numeric" placeholder="${T.kcal ?? 'авто'}" value="${esc(g.kcal ?? '')}" onchange="S.goals.kcal=this.value;save();render()"></div><div><label>Белок вручную, г</label><input inputmode="numeric" placeholder="${T.prot ?? 'авто'}" value="${esc(g.prot ?? '')}" onchange="S.goals.prot=this.value;save();render()"></div></div>
+    <label>Ограничения и заметки для Тренера</label><textarea style="min-height:70px;font-size:15px;font-family:inherit" onchange="S.goals.notes=this.value;S.chat=null;save()">${esc(g.notes ?? '')}</textarea>
     <div class="mute">Норма: базовый обмен (Миффлин — Сан Жеор) × 1,5 − 450 ккал, но не ниже базового обмена. Белок 2 г на кг цели. Если Тренер даст свои цифры, впиши их вручную.</div></details></div>`;
 }
 

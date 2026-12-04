@@ -13,8 +13,8 @@
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--tx);font:17px/1.4 system-ui,-apple-system,Roboto,sans-serif;padding-bottom:140px}
 header{position:sticky;top:0;background:var(--bg);z-index:5;border-bottom:1px solid var(--line)}
-nav{display:flex}
-nav button{flex:1;background:none;border:0;color:var(--mute);font-size:13px;padding:14px 0}
+nav{display:flex;overflow-x:auto;scrollbar-width:none}
+nav button{flex:1 0 auto;background:none;border:0;color:var(--mute);font-size:13px;padding:14px 6px}
 nav button.on{color:var(--acc);border-bottom:3px solid var(--acc)}
 main{padding:12px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:12px}
@@ -60,6 +60,10 @@ img.ex{max-width:100%;max-height:160px;border-radius:8px;margin-top:6px;backgrou
 .pb{position:relative;background:#0d1014;border-radius:8px;height:30px;margin-top:8px;overflow:hidden}.pb i{position:absolute;left:0;top:0;bottom:0;opacity:.35}.pb span{position:relative;z-index:1;display:block;padding:5px 10px;font-size:15px}
 button.x{background:#26303b;color:var(--tx);border:0;border-radius:8px;font-size:18px;padding:4px 10px}
 details summary{cursor:pointer;padding:4px 0}
+.chat{display:flex;flex-direction:column;gap:8px;margin:8px 0}.msg{border-radius:12px;padding:8px 10px;font-size:16px;max-width:92%;overflow-wrap:anywhere}
+.msg.user{align-self:flex-end;background:#13293a;color:#cfeeff}.msg.assistant{align-self:flex-start;background:#0d1014;border:1px solid var(--line)}
+.msg .mt{font-size:11px;color:var(--mute);margin-top:4px}.qk{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.qk button{background:#26303b;color:var(--tx);border:0;border-radius:16px;padding:8px 12px;font-size:14px}
 table{width:100%;border-collapse:collapse;font-size:14px}td{border-bottom:1px solid var(--line);padding:6px 4px}
 </style>
 </head>
@@ -73,14 +77,15 @@ table{width:100%;border-collapse:collapse;font-size:14px}td{border-bottom:1px so
 <script src="program.js"></script>
 <script src="help.js"></script>
 <script src="analiz.js"></script>
+<script src="trener.js"></script>
 <script>
-const KEY = 'zal-v1', APP_VER = 14;
-const TABS = [['w','Зал'],['f','Питание'],['a','Анализ'],['c','Кардио'],['b','Тело'],['p','Прогр.'],['s','Ещё']];
+const KEY = 'zal-v1', APP_VER = 15;
+const TABS = [['w','Зал'],['t','Тренер'],['f','Питание'],['a','Анализ'],['c','Кардио'],['b','Тело'],['p','Прогр.'],['s','Ещё']];
 let S = load(), tab = 'w', draft = null, timerEnd = 0, timerId = 0;
 
 function load(){
   let s = {}; try{ s = JSON.parse(localStorage.getItem(KEY)) || {}; }catch(e){}
-  return Object.assign({program: structuredClone(DEFAULT_PROGRAM), start: today(), workouts: [], cardio: [], body: [], queue: [], url: '', token: '', recs: [], recsAt: '', progSent: '', food: [], daylog: {}, goals: {}}, s);
+  return Object.assign({program: structuredClone(DEFAULT_PROGRAM), start: today(), workouts: [], cardio: [], body: [], queue: [], url: '', token: '', recs: [], recsAt: '', progSent: '', food: [], daylog: {}, goals: {}, chat: null, devreq: [], aiUse: 0}, s);
 }
 function save(){ localStorage.setItem(KEY, JSON.stringify(S)); }
 function today(){ const d = new Date(); return new Date(d - d.getTimezoneOffset()*6e4).toISOString().slice(0,10); }
@@ -207,7 +212,7 @@ function newDraft(di){
 function render(){
   $('nav').innerHTML = TABS.map(([k, t]) => `<button class="${k === tab ? 'on' : ''}" onclick="tab='${k}';render()">${t}</button>`).join('');
   $('sync').textContent = S.url ? (S.queue.length ? `В очереди в таблицу: ${S.queue.length}` : 'Таблица: всё отправлено') : 'Таблица не подключена (Ещё)';
-  $('app').innerHTML = ({w: vWork, f: vFood, a: vAnalysis, c: vCardio, b: vBody, p: vProg, s: vMore})[tab]();
+  $('app').innerHTML = ({w: vWork, t: vChat, f: vFood, a: vAnalysis, c: vCardio, b: vBody, p: vProg, s: vMore})[tab]();
 }
 
 function vWork(){
@@ -368,6 +373,9 @@ function vMore(){
     <div class="card"><h2>Тренер ИИ (Grok)</h2><div class="mute">Grok читает журнал из таблицы и пишет рекомендации: вес, подходы, повторы, комментарий. Они показываются в карточке упражнения зелёной строкой «Тренер ИИ».</div>
     <div style="margin-top:6px">${S.recs?.length ? `Рекомендаций: ${S.recs.length}, обновлены ${dm(S.recs.map(x => String(x.date || '')).sort().pop()) || '?'}, проверено ${dm(S.recsAt)}` : 'Рекомендаций пока нет'}</div>
     <button class="btn sec" onclick="pullRecs('recs').then(render)">Обновить рекомендации</button></div>
+    <div class="card"><h2>Тренер ИИ в приложении</h2><div class="mute">Чат во вкладке «Тренер» работает через Claude API: нужен ключ из Claude Console (console.anthropic.com → API Keys), оплата по факту отдельно от подписки Claude, примерно $0,03–0,15 за ответ. Ключ хранится только на этом телефоне и уходит только на api.anthropic.com.</div>
+    <label>Ключ Claude API</label><input type="password" autocomplete="off" placeholder="${aiKey() ? 'ключ сохранён' : 'sk-ant-…'}" onchange="setAiKey(this.value)">
+    ${aiKey() ? '<button class="btn sec" onclick="if(confirm(\'Удалить ключ с телефона?\'))setAiKey(\'\')">Удалить ключ</button>' : ''}</div>
     <div class="card"><h2>Экспорт CSV</h2>
     <button class="btn sec" onclick="csv('Тренировки')">Тренировки</button><button class="btn sec" onclick="csv('Кардио')">Кардио</button><button class="btn sec" onclick="csv('Тело')">Вес и замеры</button></div>
     <div class="card mute">Версия приложения: ${APP_VER}. Данные живут на этом телефоне и в вашей таблице. Записей: тренировок ${S.workouts.length}, кардио ${S.cardio.length}, замеров ${S.body.length}.</div>`;
@@ -445,6 +453,7 @@ if (linkUrl && /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$
   if (S.url !== linkUrl) S.token = '';
   S.url = linkUrl; save(); tab = 's'; linked = true;
 }
+applyImportedProfile();
 render(); sync(linked);
 </script>
 </body>
