@@ -19,3 +19,4 @@
 ## GitHub workflow
 
 Стас «да, зал» 2026-11-27: публичный `inrormzsa-ops/zal`, GitHub Pages из `master` корня; push без спроса только код и шаблон, без личных данных.
+- Приложение «Карточки» живёт в `karty/` (своё описание в `karty/AGENTS.md`).

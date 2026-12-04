@@ -6,7 +6,7 @@ const IMGS = ['img/Barbell_Bench_Press_-_Medium_Grip-0.jpg', 'img/Barbell_Bench_
 self.addEventListener('install', e => e.waitUntil(caches.open(VER)
   .then(c => c.addAll(FILES.map(f => new Request(f, {cache: 'reload'}))).then(() => Promise.allSettled(IMGS.map(f => c.add(f)))))
   .then(() => self.skipWaiting())));
-self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VER).map(k => caches.delete(k)))).then(() => self.clients.claim())));
+self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('zal-') && k !== VER).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith(fetch(e.request, {cache: 'no-cache'}).then(res => {
