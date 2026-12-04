@@ -39,6 +39,13 @@ label{display:block;font-size:13px;color:var(--mute);margin:8px 0 2px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 8px}
 .row{display:flex;gap:8px}.row>*{flex:1}
 img.ex{max-width:100%;max-height:160px;border-radius:8px;margin-top:6px;background:#fff}
+.howbtn{background:none;border:1px solid var(--line);color:var(--acc);border-radius:10px;font-size:15px;padding:8px 12px;margin-top:8px}
+.how{margin-top:8px;border-top:1px solid var(--line);padding-top:8px}
+.how .pics{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.how .pics img{width:100%;border-radius:8px;background:#fff;display:block}
+.how .pics span{display:block;text-align:center;font-size:12px;color:var(--mute)}
+.how .tip{font-size:15px;margin:8px 0}
+.how a{display:inline-block;color:var(--acc);font-size:16px;padding:6px 0}
 #timer{position:fixed;left:0;right:0;bottom:0;background:#0b2a3a;border-top:2px solid var(--acc);padding:12px 16px;display:none;align-items:center;gap:12px;font-size:28px;z-index:9}
 #timer button{font-size:16px;padding:10px 14px;border-radius:10px;border:0;background:#26303b;color:var(--tx)}
 #sync{font-size:12px;color:var(--mute);padding:4px 12px}
@@ -53,8 +60,9 @@ table{width:100%;border-collapse:collapse;font-size:14px}td{border-bottom:1px so
 <main id="app"></main>
 <div id="timer"><span>Отдых</span><b id="tleft">90</b><span style="flex:1"></span><button onclick="addRest(30)">+30</button><button onclick="stopRest()">Стоп</button></div>
 <script src="program.js"></script>
+<script src="help.js"></script>
 <script>
-const KEY = 'zal-v1', APP_VER = 9;
+const KEY = 'zal-v1', APP_VER = 10;
 const TABS = [['w','Тренировка'],['c','Кардио'],['b','Тело'],['p','Программа'],['s','Ещё']];
 let S = load(), tab = 'w', draft = null, timerEnd = 0, timerId = 0;
 
@@ -101,7 +109,22 @@ function walkCard(){
     <div><label>Всего, км</label><input id="wkm" inputmode="decimal" placeholder="${walkKm({...w, km: ''}) ?? 'км'}" value="${esc(w.km)}" oninput="draft.walk.km=this.value"></div></div>
     <div class="mute">Км можно не вписывать: посчитаю из времени и скорости.</div></div>`;
 }
-function exObj(e){ return {name: e[0], sets: e[1], reps: e[2], bar: e[3] ?? null, img: e[4] || ''}; }
+function exObj(e){ return {name: e[0], sets: e[1], reps: e[2], bar: e[3] ?? null, img: e[4] || '', video: e[5] || ''}; }
+// «Как делать»: картинки старт/финиш, подсказка, видео. Своя картинка/видео из редактора важнее встроенных.
+function howTo(e){
+  const h = (window.EX_HELP || {})[e.name];
+  const imgs = e.img ? [e.img] : h ? [`img/${h[0]}-0.jpg`, `img/${h[0]}-1.jpg`] : [];
+  const q = h?.[2] || e.name.replace(/\(.*?\)/g, '').replace(/,?\s*секунды/, '').trim() + ' техника выполнения';
+  return {imgs, tip: h ? h[1] : '', video: e.video || 'https://www.youtube.com/results?search_query=' + encodeURIComponent(q)};
+}
+function howBlock(e, i){
+  const h = howTo(e), cap = ['старт', 'финиш'];
+  const pics = h.imgs.length ? `<div class="pics">${h.imgs.map((s, k) => `<div><img src="${esc(s)}" alt="" loading="lazy">${h.imgs.length > 1 ? `<span>${cap[k]}</span>` : ''}</div>`).join('')}</div>` : '<div class="mute">Картинки нет: можно добавить ссылку в «Программе».</div>';
+  return `<button class="howbtn" onclick="toggleHow(${i})">${e.open ? 'Скрыть ▴' : 'Как делать ▾'}</button>
+    <div class="how" id="how${i}" ${e.open ? '' : 'hidden'}>${pics}${h.tip ? `<div class="tip">${esc(h.tip)}</div>` : ''}
+    <a href="${esc(h.video)}" target="_blank" rel="noopener">▶ Видео: как делать</a></div>`;
+}
+function toggleHow(i){ const e = draft.items[i]; e.open = !e.open; const b = $('how' + i); b.hidden = !e.open; b.previousElementSibling.textContent = e.open ? 'Скрыть ▴' : 'Как делать ▾'; }
 
 function newDraft(di){
   const day = S.program.days[di], deload = isDeload();
@@ -157,7 +180,7 @@ function exCard(e, i){
   return `<div class="card" id="ex${i}"><h2>${i+1}. ${esc(e.name)}</h2>
     <div class="mute">${typeof e.sets === 'number' ? e.sets + '×' : ''}${esc(e.reps)}${e.bar ? ` · гриф ${e.bar} кг (вес пишется без грифа)` : ''}</div>
     ${lastLine(e.name)}
-    ${e.img ? `<img class="ex" src="${esc(e.img)}" alt="">` : ''}
+    ${howBlock(e, i)}
     ${e.prevUp ? '<div class="hint">Прошлый раз все подходы по верху: сегодня можно +2,5–5 кг.</div>' : ''}
     <div class="set head"><span>подходы</span><span>повторы</span><span>${e.bar ? 'блины, кг' : 'вес, кг'}</span><span></span></div>
     ${rows}
@@ -177,7 +200,7 @@ function addExtra(){
   const name = $('xname').value.trim(); if (!name) return;
   const n = Math.max(1, num($('xsets').value) || 3), bar = num($('xbar').value);
   const last = lastFor(name);
-  draft.items.push({name, reps: '8-12', bar, img: '', prevUp: false, extra: true, rows: [{n: String(n), r: '', w: last?.sets[0]?.w ?? '', done: false}]});
+  draft.items.push({name, reps: '8-12', bar, img: '', video: '', prevUp: false, extra: true, rows: [{n: String(n), r: '', w: last?.sets[0]?.w ?? '', done: false}]});
   render();
 }
 function saveWorkout(){
@@ -254,8 +277,8 @@ function chart(){
 // Программа: правка без кода
 function vProg(){
   return S.program.days.map((d, i) => `<div class="card"><label>Название дня</label><input id="pn${i}" value="${esc(d.name)}">
-    <label>Упражнения: Название; подходы; повторы; гриф кг; ссылка на картинку</label>
-    <textarea id="pe${i}">${esc(d.ex.map(e => [e[0], e[1], e[2], e[3] ?? '', e[4] || ''].join('; ').replace(/(; )+$/, '')).join('\n'))}</textarea>
+    <label>Упражнения: Название; подходы; повторы; гриф кг; ссылка на картинку; ссылка на видео</label>
+    <textarea id="pe${i}">${esc(d.ex.map(e => [e[0], e[1], e[2], e[3] ?? '', e[4] || '', e[5] || ''].join('; ').replace(/(; )+$/, '')).join('\n'))}</textarea>
     <label>Заметка дня</label><input id="pt${i}" value="${esc(d.note)}"></div>`).join('') +
     `<div class="card"><div class="row"><div><label>Отдых, с</label><input id="prest" inputmode="numeric" value="${S.program.rest}"></div><div><label>Первое упр., с</label><input id="prf" inputmode="numeric" value="${S.program.restFirst}"></div></div>
     <div class="row"><div><label>Разгрузка каждая N-я неделя</label><input id="pdl" inputmode="numeric" value="${S.program.deloadEvery}"></div><div><label>Старт программы</label><input id="pst" type="date" value="${S.start}"></div></div></div>
@@ -264,7 +287,7 @@ function vProg(){
 }
 function saveProg(){
   S.program.days = S.program.days.map((d, i) => ({name: $('pn' + i).value, note: $('pt' + i).value,
-    ex: $('pe' + i).value.split('\n').map(l => l.split(';').map(x => x.trim())).filter(p => p[0]).map(p => [p[0], num(p[1]) || 3, p[2] || '8-12', num(p[3]), p[4] || ''])}));
+    ex: $('pe' + i).value.split('\n').map(l => l.split(';').map(x => x.trim())).filter(p => p[0]).map(p => [p[0], num(p[1]) || 3, p[2] || '8-12', num(p[3]), p[4] || '', p[5] || ''])}));
   S.program.rest = num($('prest').value) || 90; S.program.restFirst = num($('prf').value) || 120;
   S.program.deloadEvery = num($('pdl').value) || 5; S.start = $('pst').value || S.start; save(); alert('Программа сохранена'); render();
 }
