@@ -60,7 +60,7 @@ img.ex{max-width:100%;max-height:160px;border-radius:8px;margin-top:6px;backgrou
 .pb{position:relative;background:#0d1014;border-radius:8px;height:30px;margin-top:8px;overflow:hidden}.pb i{position:absolute;left:0;top:0;bottom:0;opacity:.35}.pb span{position:relative;z-index:1;display:block;padding:5px 10px;font-size:15px}
 button.x{background:#26303b;color:var(--tx);border:0;border-radius:8px;font-size:18px;padding:4px 10px}
 details summary{cursor:pointer;padding:4px 0}
-.chat{display:flex;flex-direction:column;gap:8px;margin:8px 0}.msg{border-radius:12px;padding:8px 10px;font-size:16px;max-width:92%;overflow-wrap:anywhere}
+.msg{border-radius:12px;padding:8px 10px;font-size:16px;max-width:92%;overflow-wrap:anywhere}
 .msg.user{align-self:flex-end;background:#13293a;color:#cfeeff}.msg.assistant{align-self:flex-start;background:#0d1014;border:1px solid var(--line)}
 .msg .mt{font-size:11px;color:var(--mute);margin-top:4px}.qk{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
 .qk button{background:#26303b;color:var(--tx);border:0;border-radius:16px;padding:8px 12px;font-size:14px}
@@ -79,13 +79,14 @@ table{width:100%;border-collapse:collapse;font-size:14px}td{border-bottom:1px so
 <script src="analiz.js"></script>
 <script src="trener.js"></script>
 <script>
-const KEY = 'zal-v1', APP_VER = 15;
+const KEY = 'zal-v1', APP_VER = 16;
 const TABS = [['w','Зал'],['t','Тренер'],['f','Питание'],['a','Анализ'],['c','Кардио'],['b','Тело'],['p','Прогр.'],['s','Ещё']];
 let S = load(), tab = 'w', draft = null, timerEnd = 0, timerId = 0;
 
 function load(){
   let s = {}; try{ s = JSON.parse(localStorage.getItem(KEY)) || {}; }catch(e){}
-  return Object.assign({program: structuredClone(DEFAULT_PROGRAM), start: today(), workouts: [], cardio: [], body: [], queue: [], url: '', token: '', recs: [], recsAt: '', progSent: '', food: [], daylog: {}, goals: {}, chat: null, devreq: [], aiUse: 0}, s);
+  delete s.chat; delete s.aiUse; delete s.devreq; // остатки чата через API (v15)
+  return Object.assign({program: structuredClone(DEFAULT_PROGRAM), start: today(), workouts: [], cardio: [], body: [], queue: [], url: '', token: '', recs: [], recsAt: '', progSent: '', food: [], daylog: {}, goals: {}, progVer: DEFAULT_PROGRAM.version}, s);
 }
 function save(){ localStorage.setItem(KEY, JSON.stringify(S)); }
 function today(){ const d = new Date(); return new Date(d - d.getTimezoneOffset()*6e4).toISOString().slice(0,10); }
@@ -102,7 +103,7 @@ function topReps(reps){ const m = String(reps).match(/\d+/g); return m ? Math.ma
 function readyToAdd(sets, reps){ const t = topReps(reps); const f = sets.filter(s => num(s.r) !== null); return t !== null && f.length > 0 && f.length === sets.length && f.every(s => num(s.r) >= t); }
 function lastEntry(name){ for (let i = S.workouts.length - 1; i >= 0; i--){ const it = S.workouts[i].items.find(x => x.name === name); if (it) return {date: S.workouts[i].date, it}; } return null; }
 function entriesFor(name, n){ const out = []; for (let i = S.workouts.length - 1; i >= 0 && out.length < n; i--){ const it = S.workouts[i].items.find(x => x.name === name); if (it) out.push({date: S.workouts[i].date, it}); } return out; }
-// Авто-рекомендация по истории (те же правила, что у Тренера ИИ в grok/TRENER.md): двойная прогрессия, не больше +10%,
+// Авто-рекомендация по истории (правила прогрессии Тренера, docs/ПРОТОКОЛ.md): двойная прогрессия, не больше +10%,
 // падение ниже диапазона 2 раза подряд −5%, перерыв больше 10 дней −10%, разгрузка −30% и 2 подхода.
 function isDb(name){ return /гантел|мах|молот|француз/i.test(name) && !/блок/i.test(name); }
 function autoRec(e){
@@ -123,14 +124,14 @@ function autoRec(e){
   return {w, sets, reps: e.reps, note, date: today(), auto: true};
 }
 function lastFor(name){ const l = lastEntry(name); return l ? l.it : null; }
-// Строки-справки над вводом, по колонкам подходы / повторы / вес: план (Тренер ИИ, иначе программа + свой вес) и прошлый раз.
-// Рекомендация Тренера (Grok) по названию упражнения; приходит из таблицы, лист «Рекомендации».
+// Строки-справки над вводом, по колонкам подходы / повторы / вес: план (Тренер, иначе программа + свой вес) и прошлый раз.
+// Рекомендация Тренера по названию упражнения: приходит ссылкой от Тренера (#p=…recs) или из таблицы, лист «Рекомендации».
 const norm = s => String(s ?? '').toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
 function recFor(name){ return (S.recs || []).find(x => norm(x.name) === norm(name)) || null; }
 function dm(d){ d = String(d || ''); return d.length >= 10 ? d.slice(8, 10) + '.' + d.slice(5, 7) : ''; }
 function refRows(e, i){
   const rec = recFor(e.name) || autoRec(e), u = e.bar ? ' бл.' : ' кг';
-  if (rec) return `<div class="ref plan ${rec.auto ? 'auto' : 'ai'}"><span>${esc(rec.sets || e.sets)}</span><span>${esc(rec.reps || e.reps)}</span><span class="tw" onclick="alert(${esc(JSON.stringify((rec.auto ? 'Авто-расчёт по истории' : 'Тренер (Grok), ' + dm(rec.date)) + ':\n' + (rec.note || 'без комментария')))})">${num(rec.w) === null ? '—' : num(rec.w) + u}</span><span class="tag">${rec.auto ? 'авто' : 'Тренер ИИ<br>' + dm(rec.date)}</span></div>`
+  if (rec) return `<div class="ref plan ${rec.auto ? 'auto' : 'ai'}"><span>${esc(rec.sets || e.sets)}</span><span>${esc(rec.reps || e.reps)}</span><span class="tw" onclick="alert(${esc(JSON.stringify((rec.auto ? 'Авто-расчёт по истории' : 'Тренер, ' + dm(rec.date)) + ':\n' + (rec.note || 'без комментария')))})">${num(rec.w) === null ? '—' : num(rec.w) + u}</span><span class="tag">${rec.auto ? 'авто' : 'Тренер<br>' + dm(rec.date)}</span></div>`
     + (rec.note ? `<div class="recnote ${rec.auto ? 'auto' : ''}">${esc(rec.note)}</div>` : '') + prevRow(e);
   return planRow(e, i) + prevRow(e);
 }
@@ -146,9 +147,9 @@ function prevRow(e){
   const ss = l.it.sets, ws = ss.map(s => num(s.w) ?? 0), same = ws.every(w => w === ws[0]);
   return `<div class="ref prev"><span>${ss.length}</span><span>${esc(ss.map(s => s.r || '?').join('/'))}</span><span>${same ? ws[0] + u : esc(ws.join('/'))}</span><span class="tag">прошлый<br>${l.date.slice(8, 10)}.${l.date.slice(5, 7)}</span></div>`;
 }
-// Свой ориентир по весу, пока нет рекомендации Тренера ИИ: хранится в программе на телефоне (7-е поле в редакторе).
+// Свой ориентир по весу, пока нет рекомендации Тренера: хранится в программе на телефоне (7-е поле в редакторе).
 function setTrainerW(i){
-  const e = draft.items[i], v = prompt(`Свой ориентир по весу${e.bar ? ' (блины, без грифа)' : ''}, кг. Когда Тренер ИИ даст рекомендацию, она заменит этот вес. Пусто = убрать`, e.tw ?? '');
+  const e = draft.items[i], v = prompt(`Свой ориентир по весу${e.bar ? ' (блины, без грифа)' : ''}, кг. Когда Тренер даст рекомендацию, она заменит этот вес. Пусто = убрать`, e.tw ?? '');
   if (v === null) return;
   const w = num(v); if (v.trim() && w === null){ alert('Нужно число'); return; }
   e.tw = w; const ex = S.program.days[draft.di].ex[e.pi]; while (ex.length < 7) ex.push(ex.length === 3 ? null : ''); ex[6] = w; save();
@@ -219,7 +220,7 @@ function vWork(){
   if (!draft){
     const di = dayIndex();
     const pick = S.program.days.map((d, i) => `<button class="btn ${i === di ? '' : 'sec'}" onclick="draft=newDraft(${i});render()">${esc(d.name)}</button>`).join('');
-    return `<div class="card"><h2>Неделя ${weekNo()}${isDeload() ? ': разгрузка' : ''}</h2>
+    return progUpdateNote() + `<div class="card"><h2>Неделя ${weekNo()}${isDeload() ? ': разгрузка' : ''}</h2>
       ${di < 0 ? '<div class="mute">Сегодня воскресенье, выходной.</div>' : ''}
       ${isDeload() ? '<div class="note">Разгрузочная неделя: вес −30%, по 2 подхода. Приложение уже подставило.</div>' : ''}
       ${pick}</div>
@@ -345,14 +346,14 @@ function chart(){
 
 // Программа: правка без кода
 function vProg(){
-  return S.program.days.map((d, i) => `<div class="card"><label>Название дня</label><input id="pn${i}" value="${esc(d.name)}">
-    <label>Упражнения: Название; подходы; повторы; гриф кг; ссылка на картинку; ссылка на видео; свой вес, кг (рекомендации Тренера ИИ приходят из таблицы)</label>
+  return progUpdateNote() + S.program.days.map((d, i) => `<div class="card"><label>Название дня</label><input id="pn${i}" value="${esc(d.name)}">
+    <label>Упражнения: Название; подходы; повторы; гриф кг; ссылка на картинку; ссылка на видео; свой вес, кг (рекомендации Тренера приходят ссылкой от него)</label>
     <textarea id="pe${i}">${esc(d.ex.map(e => [e[0], e[1], e[2], e[3] ?? '', e[4] || '', e[5] || '', e[6] ?? ''].join('; ').replace(/(; )+$/, '')).join('\n'))}</textarea>
     <label>Заметка дня</label><input id="pt${i}" value="${esc(d.note)}"></div>`).join('') +
     `<div class="card"><div class="row"><div><label>Отдых, с</label><input id="prest" inputmode="numeric" value="${S.program.rest}"></div><div><label>Первое упр., с</label><input id="prf" inputmode="numeric" value="${S.program.restFirst}"></div></div>
     <div class="row"><div><label>Разгрузка каждая N-я неделя</label><input id="pdl" inputmode="numeric" value="${S.program.deloadEvery}"></div><div><label>Старт программы</label><input id="pst" type="date" value="${S.start}"></div></div></div>
     <button class="btn" onclick="saveProg()">Сохранить программу</button>
-    <button class="btn sec" onclick="if(confirm('Вернуть программу Тренера?')){S.program=structuredClone(DEFAULT_PROGRAM);save();render()}">Сбросить к шаблону</button>`;
+    <button class="btn sec" onclick="if(confirm('Вернуть программу Тренера?')){S.program=structuredClone(DEFAULT_PROGRAM);S.progVer=DEFAULT_PROGRAM.version;save();render()}">Сбросить к шаблону</button>`;
 }
 function saveProg(){
   S.program.days = S.program.days.map((d, i) => ({name: $('pn' + i).value, note: $('pt' + i).value,
@@ -370,12 +371,10 @@ function vMore(){
     <label>Ключ</label><input id="stok" value="${esc(S.token)}">
     <button class="btn" onclick="S.url=$('surl').value.trim();S.token=$('stok').value.trim();save();sync(true)">Сохранить и отправить</button>
     <div class="mute">В очереди: ${S.queue.length}</div></div>
-    <div class="card"><h2>Тренер ИИ (Grok)</h2><div class="mute">Grok читает журнал из таблицы и пишет рекомендации: вес, подходы, повторы, комментарий. Они показываются в карточке упражнения зелёной строкой «Тренер ИИ».</div>
-    <div style="margin-top:6px">${S.recs?.length ? `Рекомендаций: ${S.recs.length}, обновлены ${dm(S.recs.map(x => String(x.date || '')).sort().pop()) || '?'}, проверено ${dm(S.recsAt)}` : 'Рекомендаций пока нет'}</div>
-    <button class="btn sec" onclick="pullRecs('recs').then(render)">Обновить рекомендации</button></div>
-    <div class="card"><h2>Тренер ИИ в приложении</h2><div class="mute">Чат во вкладке «Тренер» работает через Claude API: нужен ключ из Claude Console (console.anthropic.com → API Keys), оплата по факту отдельно от подписки Claude, примерно $0,03–0,15 за ответ. Ключ хранится только на этом телефоне и уходит только на api.anthropic.com.</div>
-    <label>Ключ Claude API</label><input type="password" autocomplete="off" placeholder="${aiKey() ? 'ключ сохранён' : 'sk-ant-…'}" onchange="setAiKey(this.value)">
-    ${aiKey() ? '<button class="btn sec" onclick="if(confirm(\'Удалить ключ с телефона?\'))setAiKey(\'\')">Удалить ключ</button>' : ''}</div>
+    <div class="card"><h2>Рекомендации Тренера</h2><div class="mute">Тренер (сессия Claude) присылает ссылку: открой её на телефоне — веса на следующие тренировки появятся в карточках упражнений строкой «Тренер». Без рекомендаций приложение считает вес само по истории («авто»).</div>
+    <div style="margin-top:6px">${S.recs?.length ? `Рекомендаций: ${S.recs.length}, от ${dm(S.recs.map(x => String(x.date || '')).sort().pop()) || '?'}` : 'Рекомендаций пока нет'}</div>
+    ${S.recs?.length ? `<button class="btn sec" onclick="if(confirm('Убрать рекомендации Тренера? Останется авто-расчёт.')){S.recs=[];save();render()}">Убрать рекомендации</button>` : ''}
+    ${S.url ? `<button class="btn sec" onclick="pullRecs('recs').then(render)">Забрать из таблицы</button>` : ''}</div>
     <div class="card"><h2>Экспорт CSV</h2>
     <button class="btn sec" onclick="csv('Тренировки')">Тренировки</button><button class="btn sec" onclick="csv('Кардио')">Кардио</button><button class="btn sec" onclick="csv('Тело')">Вес и замеры</button></div>
     <div class="card mute">Версия приложения: ${APP_VER}. Данные живут на этом телефоне и в вашей таблице. Записей: тренировок ${S.workouts.length}, кардио ${S.cardio.length}, замеров ${S.body.length}.</div>`;
@@ -429,13 +428,13 @@ async function sync(loud){
 }
 // Снимок программы для Тренера: без картинок и видео.
 function progSnap(){ return {start: S.start, deloadEvery: S.program.deloadEvery, days: S.program.days.map(d => ({name: d.name, note: d.note, ex: d.ex.map(e => [e[0], e[1], e[2], e[3] ?? null])}))}; }
-// Рекомендации Тренера (Grok) из листа «Рекомендации». Старый скрипт без doGet просто молчит.
+// Рекомендации Тренера из листа «Рекомендации». Старый скрипт без doGet просто молчит.
 async function pullRecs(loud){
   if (!S.url || !navigator.onLine) return;
   try{
     const r = await fetch(S.url + '?action=recs&token=' + encodeURIComponent(S.token || ''));
     const j = await r.json(); if (!j.ok) throw new Error(j.error || 'ошибка');
-    S.recs = (j.recs || []).filter(x => x.name); S.recsAt = today(); save();
+    const rs = (j.recs || []).filter(x => x.name); if (rs.length) S.recs = rs; S.recsAt = today(); save();
   }catch(e){ if (loud === 'recs') alert('Рекомендации не пришли: ' + e.message); }
 }
 addEventListener('online', () => sync());
