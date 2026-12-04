@@ -36,6 +36,10 @@ label{display:block;font-size:13px;color:var(--mute);margin:8px 0 2px}
 .tot:empty{display:none}
 .set.head{margin-top:10px;font-size:12px;color:var(--mute)}
 .set.head span{padding-left:4px}
+.ref{display:grid;grid-template-columns:1fr 1fr 1fr 56px;gap:8px;align-items:center;font-size:16px;padding:6px 4px;border-radius:8px;margin-top:4px}
+.ref span{overflow-wrap:anywhere}.ref .tag{font-size:12px;color:var(--mute);text-align:center;line-height:1.2}
+.ref.plan{background:#13293a;color:#cfeeff}.ref.prev{background:#1f242c;color:var(--acc)}
+.ref .tw{color:#fff;font-weight:600;text-decoration:underline dotted;cursor:pointer}.ref .tw.empty{color:var(--mute);font-weight:400}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 8px}
 .row{display:flex;gap:8px}.row>*{flex:1}
 img.ex{max-width:100%;max-height:160px;border-radius:8px;margin-top:6px;background:#fff}
@@ -62,7 +66,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td{border-bottom:1px so
 <script src="program.js"></script>
 <script src="help.js"></script>
 <script>
-const KEY = 'zal-v1', APP_VER = 10;
+const KEY = 'zal-v1', APP_VER = 11;
 const TABS = [['w','Тренировка'],['c','Кардио'],['b','Тело'],['p','Программа'],['s','Ещё']];
 let S = load(), tab = 'w', draft = null, timerEnd = 0, timerId = 0;
 
@@ -85,12 +89,24 @@ function topReps(reps){ const m = String(reps).match(/\d+/g); return m ? Math.ma
 function readyToAdd(sets, reps){ const t = topReps(reps); const f = sets.filter(s => num(s.r) !== null); return t !== null && f.length > 0 && f.length === sets.length && f.every(s => num(s.r) >= t); }
 function lastEntry(name){ for (let i = S.workouts.length - 1; i >= 0; i--){ const it = S.workouts[i].items.find(x => x.name === name); if (it) return {date: S.workouts[i].date, it}; } return null; }
 function lastFor(name){ const l = lastEntry(name); return l ? l.it : null; }
-// Одна строка «прошлый раз»: дата, подходы, вес и повторы.
-function lastLine(name){
-  const l = lastEntry(name); if (!l) return '';
-  const ss = l.it.sets, d = l.date.slice(8, 10) + '.' + l.date.slice(5, 7), ws = ss.map(s => num(s.w)), n = ss.length + ' подх.';
-  const body = ws.every(w => w === ws[0]) ? `${n} · ${ws[0] ?? 0} кг × ${ss.map(s => s.r || '?').join('/')}` : `${n} · ` + ss.map(s => `${num(s.w) ?? 0}×${s.r || '?'}`).join(', ');
-  return `<div class="last">Прошлый раз ${d}: ${esc(body)}</div>`;
+// Строки-справки над вводом, по колонкам подходы / повторы / вес: план (программа + вес Тренера) и прошлый раз.
+function refRows(e, i){
+  const deload = isDeload(), tw = num(e.tw), u = e.bar ? ' бл.' : ' кг';
+  const pw = tw === null ? '' : deload ? round25(tw * 0.7) : tw;
+  const wCell = e.pi === undefined ? '<span>—</span>' : `<span class="tw ${tw === null ? 'empty' : ''}" onclick="setTrainerW(${i})">${tw === null ? 'вес Тренера?' : pw + u}</span>`;
+  const plan = `<div class="ref plan"><span>${deload ? 2 : typeof e.sets === 'number' ? e.sets : '—'}</span><span>${esc(e.reps)}</span>${wCell}<span class="tag">${deload ? 'план<br>−30%' : 'план'}</span></div>`;
+  const l = lastEntry(e.name); if (!l) return plan + '<div class="ref prev"><span class="mute" style="grid-column:1/4">прошлого раза ещё нет</span><span class="tag">прошлый</span></div>';
+  const ss = l.it.sets, ws = ss.map(s => num(s.w) ?? 0), same = ws.every(w => w === ws[0]);
+  return plan + `<div class="ref prev"><span>${ss.length}</span><span>${esc(ss.map(s => s.r || '?').join('/'))}</span><span>${same ? ws[0] + u : esc(ws.join('/'))}</span><span class="tag">прошлый<br>${l.date.slice(8, 10)}.${l.date.slice(5, 7)}</span></div>`;
+}
+// Вес от Тренера: хранится в программе на телефоне (7-е поле в редакторе).
+function setTrainerW(i){
+  const e = draft.items[i], v = prompt(`Рекомендуемый вес Тренера${e.bar ? ' (блины, без грифа)' : ''}, кг. Пусто = убрать`, e.tw ?? '');
+  if (v === null) return;
+  const w = num(v); if (v.trim() && w === null){ alert('Нужно число'); return; }
+  e.tw = w; const ex = S.program.days[draft.di].ex[e.pi]; while (ex.length < 7) ex.push(ex.length === 3 ? null : ''); ex[6] = w; save();
+  if (w !== null && e.rows.every(x => !String(x.w).trim())) e.rows.forEach(x => x.w = String(isDeload() ? round25(w * 0.7) : w));
+  render();
 }
 function round25(x){ return Math.round(x / 2.5) * 2.5; }
 
@@ -109,7 +125,7 @@ function walkCard(){
     <div><label>Всего, км</label><input id="wkm" inputmode="decimal" placeholder="${walkKm({...w, km: ''}) ?? 'км'}" value="${esc(w.km)}" oninput="draft.walk.km=this.value"></div></div>
     <div class="mute">Км можно не вписывать: посчитаю из времени и скорости.</div></div>`;
 }
-function exObj(e){ return {name: e[0], sets: e[1], reps: e[2], bar: e[3] ?? null, img: e[4] || '', video: e[5] || ''}; }
+function exObj(e){ return {name: e[0], sets: e[1], reps: e[2], bar: e[3] ?? null, img: e[4] || '', video: e[5] || '', tw: e[6] ?? null}; }
 // «Как делать»: картинки старт/финиш, подсказка, видео. Своя картинка/видео из редактора важнее встроенных.
 function howTo(e){
   const h = (window.EX_HELP || {})[e.name];
@@ -128,11 +144,11 @@ function toggleHow(i){ const e = draft.items[i]; e.open = !e.open; const b = $('
 
 function newDraft(di){
   const day = S.program.days[di], deload = isDeload();
-  const items = day.ex.map(exObj).map(e => {
+  const items = day.ex.map(exObj).map((e, pi) => {
     const last = lastFor(e.name);
-    let rows = last ? toRows(last.sets) : [{n: String(e.sets), r: '', w: '', done: false}];
+    let rows = last ? toRows(last.sets) : [{n: String(e.sets), r: '', w: e.tw ?? '', done: false}];
     if (deload){ const f = rows[0], w = num(f.w); rows = [{n: '2', r: f.r, w: w === null ? '' : String(round25(w * 0.7)), done: false}]; }
-    return Object.assign(e, {rows, prevUp: last ? readyToAdd(last.sets, e.reps) : false});
+    return Object.assign(e, {pi, rows, prevUp: last ? readyToAdd(last.sets, e.reps) : false});
   });
   const lw = [...S.cardio].reverse().find(c => c.kind === WALK);
   const walk = {min: '', incl: lw?.incl ?? '', speed: lw?.speed ?? '', km: ''};
@@ -178,11 +194,11 @@ function exCard(e, i){
       <button class="go ${x.done ? 'done' : ''}" onclick="doneSet(${i},${k})">✓</button><div class="tot">${totTxt(e, x.w)}</div></div>`).join('');
   const up = readyToAdd(toSets(e.rows), e.reps);
   return `<div class="card" id="ex${i}"><h2>${i+1}. ${esc(e.name)}</h2>
-    <div class="mute">${typeof e.sets === 'number' ? e.sets + '×' : ''}${esc(e.reps)}${e.bar ? ` · гриф ${e.bar} кг (вес пишется без грифа)` : ''}</div>
-    ${lastLine(e.name)}
+    ${e.bar ? `<div class="mute">гриф ${e.bar} кг (вес пишется без грифа)</div>` : ''}
     ${howBlock(e, i)}
     ${e.prevUp ? '<div class="hint">Прошлый раз все подходы по верху: сегодня можно +2,5–5 кг.</div>' : ''}
     <div class="set head"><span>подходы</span><span>повторы</span><span>${e.bar ? 'блины, кг' : 'вес, кг'}</span><span></span></div>
+    ${refRows(e, i)}
     ${rows}
     <div id="up${i}">${up ? '<div class="hint">Все подходы по 12: в следующий раз +2,5–5 кг.</div>' : ''}</div>
     <div class="row"><button class="btn sec" style="padding:10px" onclick="addRow(${i})">+ строка</button>${e.rows.length > 1 ? `<button class="btn sec" style="padding:10px" onclick="delRow(${i})">− строка</button>` : ''}</div></div>`;
@@ -277,8 +293,8 @@ function chart(){
 // Программа: правка без кода
 function vProg(){
   return S.program.days.map((d, i) => `<div class="card"><label>Название дня</label><input id="pn${i}" value="${esc(d.name)}">
-    <label>Упражнения: Название; подходы; повторы; гриф кг; ссылка на картинку; ссылка на видео</label>
-    <textarea id="pe${i}">${esc(d.ex.map(e => [e[0], e[1], e[2], e[3] ?? '', e[4] || '', e[5] || ''].join('; ').replace(/(; )+$/, '')).join('\n'))}</textarea>
+    <label>Упражнения: Название; подходы; повторы; гриф кг; ссылка на картинку; ссылка на видео; вес от Тренера, кг</label>
+    <textarea id="pe${i}">${esc(d.ex.map(e => [e[0], e[1], e[2], e[3] ?? '', e[4] || '', e[5] || '', e[6] ?? ''].join('; ').replace(/(; )+$/, '')).join('\n'))}</textarea>
     <label>Заметка дня</label><input id="pt${i}" value="${esc(d.note)}"></div>`).join('') +
     `<div class="card"><div class="row"><div><label>Отдых, с</label><input id="prest" inputmode="numeric" value="${S.program.rest}"></div><div><label>Первое упр., с</label><input id="prf" inputmode="numeric" value="${S.program.restFirst}"></div></div>
     <div class="row"><div><label>Разгрузка каждая N-я неделя</label><input id="pdl" inputmode="numeric" value="${S.program.deloadEvery}"></div><div><label>Старт программы</label><input id="pst" type="date" value="${S.start}"></div></div></div>
@@ -287,7 +303,7 @@ function vProg(){
 }
 function saveProg(){
   S.program.days = S.program.days.map((d, i) => ({name: $('pn' + i).value, note: $('pt' + i).value,
-    ex: $('pe' + i).value.split('\n').map(l => l.split(';').map(x => x.trim())).filter(p => p[0]).map(p => [p[0], num(p[1]) || 3, p[2] || '8-12', num(p[3]), p[4] || '', p[5] || ''])}));
+    ex: $('pe' + i).value.split('\n').map(l => l.split(';').map(x => x.trim())).filter(p => p[0]).map(p => [p[0], num(p[1]) || 3, p[2] || '8-12', num(p[3]), p[4] || '', p[5] || '', num(p[6])])}));
   S.program.rest = num($('prest').value) || 90; S.program.restFirst = num($('prf').value) || 120;
   S.program.deloadEvery = num($('pdl').value) || 5; S.start = $('pst').value || S.start; save(); alert('Программа сохранена'); render();
 }
