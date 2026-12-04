@@ -10,7 +10,9 @@
 const HEAD = {
   'Тренировки': ['дата', 'день', 'упражнение', 'подход', 'вес без грифа, кг', 'гриф, кг', 'всего, кг', 'повторы'],
   'Кардио': ['дата', 'вид', 'минуты', 'наклон', 'скорость', 'км', 'заметка'],
-  'Тело': ['дата', 'вес, кг', 'талия', 'грудь', 'бёдра', 'рука', 'заметка']
+  'Тело': ['дата', 'вес, кг', 'талия', 'грудь', 'бёдра', 'рука', 'заметка'],
+  'Питание': ['дата', 'время', 'что', 'кол-во', 'ед.', 'ккал', 'белок', 'жиры', 'углеводы'],
+  'Сон': ['дата', 'лёг', 'встал', 'часы', 'качество 1-5', 'энергия 1-5', 'вода, л']
 };
 const REC_HEAD = ['упражнение', 'подходы', 'повторы', 'вес, кг', 'комментарий', 'дата'];
 const PROG_HEAD = ['день', 'упражнение', 'подходы', 'повторы', 'гриф, кг'];
@@ -26,7 +28,7 @@ function ymd(v) { return v instanceof Date ? Utilities.formatDate(v, Session.get
 function table(ss, name, fromDate) {
   const sh = ss.getSheetByName(name); if (!sh || sh.getLastRow() < 2) return [];
   const v = sh.getDataRange().getValues(), head = v.shift();
-  return v.map(r => Object.fromEntries(head.map((h, i) => [h, i === 0 || h === 'дата' ? ymd(r[i]) : r[i]])))
+  return v.map(r => Object.fromEntries(head.map((h, i) => [h, i === 0 || h === 'дата' ? ymd(r[i]) : r[i] instanceof Date ? Utilities.formatDate(r[i], Session.getScriptTimeZone(), 'HH:mm') : r[i]])))
           .filter(o => !fromDate || !o['дата'] || o['дата'] >= fromDate);
 }
 
@@ -70,7 +72,8 @@ function doGet(e) {
       const from = Utilities.formatDate(new Date(Date.now() - days * 864e5), Session.getScriptTimeZone(), 'yyyy-MM-dd');
       const meta = JSON.parse(PropertiesService.getScriptProperties().getProperty('PROGRAM_META') || '{}');
       return out({ok: true, today: Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd'), program: {meta, exercises: table(ss, 'Программа')},
-        workouts: table(ss, 'Тренировки', from), cardio: table(ss, 'Кардио', from), body: table(ss, 'Тело', from), recs});
+        workouts: table(ss, 'Тренировки', from), cardio: table(ss, 'Кардио', from), body: table(ss, 'Тело', from),
+        food: table(ss, 'Питание', from), sleep: table(ss, 'Сон', from), recs});
     }
     return out({ok: false, error: 'action: recs или data'});
   } catch (err) { return out({ok: false, error: String(err)}); }
