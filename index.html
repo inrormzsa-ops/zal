@@ -40,6 +40,7 @@ label{display:block;font-size:13px;color:var(--mute);margin:8px 0 2px}
 .ref span{overflow-wrap:anywhere}.ref .tag{font-size:12px;color:var(--mute);text-align:center;line-height:1.2}
 .ref.plan{background:#13293a;color:#cfeeff}.ref.prev{background:#1f242c;color:var(--acc)}
 .ref .tw{color:#fff;font-weight:600;text-decoration:underline dotted;cursor:pointer}.ref .tw.empty{color:var(--mute);font-weight:400}
+.ref.ai{background:#1d2a14;color:#dff5c4}.recnote{font-size:14px;color:#dff5c4;background:#1d2a14;border-radius:8px;padding:6px 8px;margin-top:4px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 8px}
 .row{display:flex;gap:8px}.row>*{flex:1}
 img.ex{max-width:100%;max-height:160px;border-radius:8px;margin-top:6px;background:#fff}
@@ -66,13 +67,13 @@ table{width:100%;border-collapse:collapse;font-size:14px}td{border-bottom:1px so
 <script src="program.js"></script>
 <script src="help.js"></script>
 <script>
-const KEY = 'zal-v1', APP_VER = 11;
+const KEY = 'zal-v1', APP_VER = 12;
 const TABS = [['w','Тренировка'],['c','Кардио'],['b','Тело'],['p','Программа'],['s','Ещё']];
 let S = load(), tab = 'w', draft = null, timerEnd = 0, timerId = 0;
 
 function load(){
   let s = {}; try{ s = JSON.parse(localStorage.getItem(KEY)) || {}; }catch(e){}
-  return Object.assign({program: structuredClone(DEFAULT_PROGRAM), start: today(), workouts: [], cardio: [], body: [], queue: [], url: '', token: ''}, s);
+  return Object.assign({program: structuredClone(DEFAULT_PROGRAM), start: today(), workouts: [], cardio: [], body: [], queue: [], url: '', token: '', recs: [], recsAt: '', progSent: ''}, s);
 }
 function save(){ localStorage.setItem(KEY, JSON.stringify(S)); }
 function today(){ const d = new Date(); return new Date(d - d.getTimezoneOffset()*6e4).toISOString().slice(0,10); }
@@ -89,19 +90,32 @@ function topReps(reps){ const m = String(reps).match(/\d+/g); return m ? Math.ma
 function readyToAdd(sets, reps){ const t = topReps(reps); const f = sets.filter(s => num(s.r) !== null); return t !== null && f.length > 0 && f.length === sets.length && f.every(s => num(s.r) >= t); }
 function lastEntry(name){ for (let i = S.workouts.length - 1; i >= 0; i--){ const it = S.workouts[i].items.find(x => x.name === name); if (it) return {date: S.workouts[i].date, it}; } return null; }
 function lastFor(name){ const l = lastEntry(name); return l ? l.it : null; }
-// Строки-справки над вводом, по колонкам подходы / повторы / вес: план (программа + вес Тренера) и прошлый раз.
+// Строки-справки над вводом, по колонкам подходы / повторы / вес: план (Тренер ИИ, иначе программа + свой вес) и прошлый раз.
+// Рекомендация Тренера (Grok) по названию упражнения; приходит из таблицы, лист «Рекомендации».
+const norm = s => String(s ?? '').toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
+function recFor(name){ return (S.recs || []).find(x => norm(x.name) === norm(name)) || null; }
+function dm(d){ d = String(d || ''); return d.length >= 10 ? d.slice(8, 10) + '.' + d.slice(5, 7) : ''; }
 function refRows(e, i){
+  const rec = recFor(e.name), u = e.bar ? ' бл.' : ' кг';
+  if (rec) return `<div class="ref plan ai"><span>${esc(rec.sets || e.sets)}</span><span>${esc(rec.reps || e.reps)}</span><span class="tw" onclick="alert(${esc(JSON.stringify('Тренер (Grok), ' + dm(rec.date) + ':\n' + (rec.note || 'без комментария')))})">${num(rec.w) === null ? '—' : num(rec.w) + u}</span><span class="tag">Тренер ИИ<br>${dm(rec.date)}</span></div>`
+    + (rec.note ? `<div class="recnote">${esc(rec.note)}</div>` : '') + prevRow(e);
+  return planRow(e, i) + prevRow(e);
+}
+function planRow(e, i){
   const deload = isDeload(), tw = num(e.tw), u = e.bar ? ' бл.' : ' кг';
   const pw = tw === null ? '' : deload ? round25(tw * 0.7) : tw;
-  const wCell = e.pi === undefined ? '<span>—</span>' : `<span class="tw ${tw === null ? 'empty' : ''}" onclick="setTrainerW(${i})">${tw === null ? 'вес Тренера?' : pw + u}</span>`;
-  const plan = `<div class="ref plan"><span>${deload ? 2 : typeof e.sets === 'number' ? e.sets : '—'}</span><span>${esc(e.reps)}</span>${wCell}<span class="tag">${deload ? 'план<br>−30%' : 'план'}</span></div>`;
-  const l = lastEntry(e.name); if (!l) return plan + '<div class="ref prev"><span class="mute" style="grid-column:1/4">прошлого раза ещё нет</span><span class="tag">прошлый</span></div>';
-  const ss = l.it.sets, ws = ss.map(s => num(s.w) ?? 0), same = ws.every(w => w === ws[0]);
-  return plan + `<div class="ref prev"><span>${ss.length}</span><span>${esc(ss.map(s => s.r || '?').join('/'))}</span><span>${same ? ws[0] + u : esc(ws.join('/'))}</span><span class="tag">прошлый<br>${l.date.slice(8, 10)}.${l.date.slice(5, 7)}</span></div>`;
+  const wCell = e.pi === undefined ? '<span>—</span>' : `<span class="tw ${tw === null ? 'empty' : ''}" onclick="setTrainerW(${i})">${tw === null ? 'вес?' : pw + u}</span>`;
+  return `<div class="ref plan"><span>${deload ? 2 : typeof e.sets === 'number' ? e.sets : '—'}</span><span>${esc(e.reps)}</span>${wCell}<span class="tag">${deload ? 'план<br>−30%' : 'план'}</span></div>`;
 }
-// Вес от Тренера: хранится в программе на телефоне (7-е поле в редакторе).
+function prevRow(e){
+  const u = e.bar ? ' бл.' : ' кг', l = lastEntry(e.name);
+  if (!l) return '<div class="ref prev"><span class="mute" style="grid-column:1/4">прошлого раза ещё нет</span><span class="tag">прошлый</span></div>';
+  const ss = l.it.sets, ws = ss.map(s => num(s.w) ?? 0), same = ws.every(w => w === ws[0]);
+  return `<div class="ref prev"><span>${ss.length}</span><span>${esc(ss.map(s => s.r || '?').join('/'))}</span><span>${same ? ws[0] + u : esc(ws.join('/'))}</span><span class="tag">прошлый<br>${l.date.slice(8, 10)}.${l.date.slice(5, 7)}</span></div>`;
+}
+// Свой ориентир по весу, пока нет рекомендации Тренера ИИ: хранится в программе на телефоне (7-е поле в редакторе).
 function setTrainerW(i){
-  const e = draft.items[i], v = prompt(`Рекомендуемый вес Тренера${e.bar ? ' (блины, без грифа)' : ''}, кг. Пусто = убрать`, e.tw ?? '');
+  const e = draft.items[i], v = prompt(`Свой ориентир по весу${e.bar ? ' (блины, без грифа)' : ''}, кг. Когда Тренер ИИ даст рекомендацию, она заменит этот вес. Пусто = убрать`, e.tw ?? '');
   if (v === null) return;
   const w = num(v); if (v.trim() && w === null){ alert('Нужно число'); return; }
   e.tw = w; const ex = S.program.days[draft.di].ex[e.pi]; while (ex.length < 7) ex.push(ex.length === 3 ? null : ''); ex[6] = w; save();
@@ -147,7 +161,9 @@ function newDraft(di){
   const items = day.ex.map(exObj).map((e, pi) => {
     const last = lastFor(e.name);
     let rows = last ? toRows(last.sets) : [{n: String(e.sets), r: '', w: e.tw ?? '', done: false}];
-    if (deload){ const f = rows[0], w = num(f.w); rows = [{n: '2', r: f.r, w: w === null ? '' : String(round25(w * 0.7)), done: false}]; }
+    const rec = recFor(e.name), rw = rec ? num(rec.w) : null;
+    if (rec){ if (!last && num(rec.sets)) rows[0].n = String(num(rec.sets)); if (rw !== null) rows.forEach(x => x.w = String(rw)); }
+    else if (deload){ const f = rows[0], w = num(f.w); rows = [{n: '2', r: f.r, w: w === null ? '' : String(round25(w * 0.7)), done: false}]; }
     return Object.assign(e, {pi, rows, prevUp: last ? readyToAdd(last.sets, e.reps) : false});
   });
   const lw = [...S.cardio].reverse().find(c => c.kind === WALK);
@@ -293,7 +309,7 @@ function chart(){
 // Программа: правка без кода
 function vProg(){
   return S.program.days.map((d, i) => `<div class="card"><label>Название дня</label><input id="pn${i}" value="${esc(d.name)}">
-    <label>Упражнения: Название; подходы; повторы; гриф кг; ссылка на картинку; ссылка на видео; вес от Тренера, кг</label>
+    <label>Упражнения: Название; подходы; повторы; гриф кг; ссылка на картинку; ссылка на видео; свой вес, кг (рекомендации Тренера ИИ приходят из таблицы)</label>
     <textarea id="pe${i}">${esc(d.ex.map(e => [e[0], e[1], e[2], e[3] ?? '', e[4] || '', e[5] || '', e[6] ?? ''].join('; ').replace(/(; )+$/, '')).join('\n'))}</textarea>
     <label>Заметка дня</label><input id="pt${i}" value="${esc(d.note)}"></div>`).join('') +
     `<div class="card"><div class="row"><div><label>Отдых, с</label><input id="prest" inputmode="numeric" value="${S.program.rest}"></div><div><label>Первое упр., с</label><input id="prf" inputmode="numeric" value="${S.program.restFirst}"></div></div>
@@ -317,6 +333,9 @@ function vMore(){
     <label>Ключ</label><input id="stok" value="${esc(S.token)}">
     <button class="btn" onclick="S.url=$('surl').value.trim();S.token=$('stok').value.trim();save();sync(true)">Сохранить и отправить</button>
     <div class="mute">В очереди: ${S.queue.length}</div></div>
+    <div class="card"><h2>Тренер ИИ (Grok)</h2><div class="mute">Grok читает журнал из таблицы и пишет рекомендации: вес, подходы, повторы, комментарий. Они показываются в карточке упражнения зелёной строкой «Тренер ИИ».</div>
+    <div style="margin-top:6px">${S.recs?.length ? `Рекомендаций: ${S.recs.length}, обновлены ${dm(S.recs.map(x => String(x.date || '')).sort().pop()) || '?'}, проверено ${dm(S.recsAt)}` : 'Рекомендаций пока нет'}</div>
+    <button class="btn sec" onclick="pullRecs('recs').then(render)">Обновить рекомендации</button></div>
     <div class="card"><h2>Экспорт CSV</h2>
     <button class="btn sec" onclick="csv('Тренировки')">Тренировки</button><button class="btn sec" onclick="csv('Кардио')">Кардио</button><button class="btn sec" onclick="csv('Тело')">Вес и замеры</button></div>
     <div class="card mute">Версия приложения: ${APP_VER}. Данные живут на этом телефоне и в вашей таблице. Записей: тренировок ${S.workouts.length}, кардио ${S.cardio.length}, замеров ${S.body.length}.</div>`;
@@ -353,15 +372,28 @@ async function sync(loud){
   if (syncing) return;
   if (!S.url){ if (loud) alert('Вставьте адрес таблицы (заканчивается на /exec)'); return; }
   if (!navigator.onLine){ if (loud) alert('Адрес сохранён. Нет интернета, отправлю, когда появится'); return; }
-  if (!S.queue.length && !loud) return;
-  syncing = true; const batch = S.queue.slice(0, 200);
+  syncing = true; const batch = S.queue.slice(0, 200), prog = progSnap(), progStr = JSON.stringify(prog);
   try{
-    const r = await fetch(S.url, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify({token: S.token, rows: batch})});
-    const j = await r.json(); if (!j.ok) throw new Error(j.error || 'ошибка');
-    S.queue.splice(0, batch.length); save();
-    if (loud) alert(batch.length ? 'Отправлено в таблицу: ' + batch.length : 'Таблица подключена. Записей для отправки пока нет');
+    if (batch.length || loud || S.progSent !== progStr){
+      const r = await fetch(S.url, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify({token: S.token, rows: batch, program: prog})});
+      const j = await r.json(); if (!j.ok) throw new Error(j.error || 'ошибка');
+      S.queue.splice(0, batch.length); S.progSent = progStr; save();
+      if (loud) alert(batch.length ? 'Отправлено в таблицу: ' + batch.length : 'Таблица подключена. Записей для отправки пока нет');
+    }
   }catch(e){ if (loud) alert('Не отправилось: ' + e.message); }
+  await pullRecs(loud);
   syncing = false; render();
+}
+// Снимок программы для Тренера: без картинок и видео.
+function progSnap(){ return {start: S.start, deloadEvery: S.program.deloadEvery, days: S.program.days.map(d => ({name: d.name, note: d.note, ex: d.ex.map(e => [e[0], e[1], e[2], e[3] ?? null])}))}; }
+// Рекомендации Тренера (Grok) из листа «Рекомендации». Старый скрипт без doGet просто молчит.
+async function pullRecs(loud){
+  if (!S.url || !navigator.onLine) return;
+  try{
+    const r = await fetch(S.url + '?action=recs&token=' + encodeURIComponent(S.token || ''));
+    const j = await r.json(); if (!j.ok) throw new Error(j.error || 'ошибка');
+    S.recs = (j.recs || []).filter(x => x.name); S.recsAt = today(); save();
+  }catch(e){ if (loud === 'recs') alert('Рекомендации не пришли: ' + e.message); }
 }
 addEventListener('online', () => sync());
 // Новая версия приложения: один раз перезагрузить страницу, если не заполняется тренировка.
