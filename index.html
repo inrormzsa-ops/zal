@@ -79,7 +79,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td{border-bottom:1px so
 <script src="analiz.js"></script>
 <script src="trener.js"></script>
 <script>
-const KEY = 'zal-v1', APP_VER = 17;
+const KEY = 'zal-v1', APP_VER = 18;
 const TABS = [['w','Зал'],['t','Тренер'],['f','Питание'],['a','Анализ'],['c','Кардио'],['b','Тело'],['p','Прогр.'],['s','Ещё']];
 let S = load(), tab = 'w', draft = loadDraft(), timerEnd = 0, timerId = 0, progDirty = false;
 // Незаконченная тренировка живёт в localStorage: телефон может выгрузить приложение посреди зала.
@@ -91,7 +91,11 @@ addEventListener('input', keepDraft); addEventListener('change', keepDraft);
 function load(){
   let s = {}; try{ s = JSON.parse(localStorage.getItem(KEY)) || {}; }catch(e){}
   delete s.chat; delete s.aiUse; delete s.devreq; // остатки чата через API (v15)
-  return Object.assign({program: structuredClone(DEFAULT_PROGRAM), start: today(), workouts: [], cardio: [], body: [], queue: [], url: '', token: '', recs: [], recsAt: '', progSent: '', food: [], daylog: {}, goals: {}, progVer: DEFAULT_PROGRAM.version}, s);
+  s = Object.assign({program: structuredClone(DEFAULT_PROGRAM), start: today(), workouts: [], cardio: [], body: [], queue: [], url: '', token: '', recs: [], recsAt: '', progSent: '', food: [], daylog: {}, goals: {}, progVer: DEFAULT_PROGRAM.version}, s);
+  // Воскресенье в свободной форме (v18): добавляем в любую программу, свою программу не трогаем.
+  const fd = DEFAULT_PROGRAM.days.find(d => d.free);
+  if (fd && Array.isArray(s.program?.days) && !s.program.days.some(d => d.free)) s.program.days.push(structuredClone(fd));
+  return s;
 }
 function save(){ localStorage.setItem(KEY, JSON.stringify(S)); }
 function today(){ const d = new Date(); return new Date(d - d.getTimezoneOffset()*6e4).toISOString().slice(0,10); }
@@ -102,7 +106,7 @@ const $ = id => document.getElementById(id);
 // Неделя от даты старта программы; каждая N-я разгрузочная.
 function weekNo(){ return Math.floor((new Date(today()) - new Date(S.start)) / 864e5 / 7) + 1; }
 function isDeload(){ const n = S.program.deloadEvery || 5; return weekNo() % n === 0; }
-function dayIndex(){ const g = new Date().getDay(); return g === 0 ? -1 : g - 1; } // Вс = выходной
+function dayIndex(){ const g = new Date().getDay(); return g === 0 ? S.program.days.findIndex(d => d.free) : g - 1; } // Вс = свободный день (по желанию)
 // Порог подсказки: верх диапазона, но не меньше 12; "до отказа", "максимум" без подсказки.
 function topReps(reps){ const m = String(reps).match(/\d+/g); return m ? Math.max(12, Number(m[m.length-1])) : null; }
 function readyToAdd(sets, reps){ const t = topReps(reps); const f = sets.filter(s => num(s.r) !== null); return t !== null && f.length > 0 && f.length === sets.length && f.every(s => num(s.r) >= t); }
@@ -227,7 +231,7 @@ function vWork(){
     const di = dayIndex();
     const pick = S.program.days.map((d, i) => `<button class="btn ${i === di ? '' : 'sec'}" onclick="draft=newDraft(${i});render()">${esc(d.name)}</button>`).join('');
     return progUpdateNote() + `<div class="card"><h2>Неделя ${weekNo()}${isDeload() ? ': разгрузка' : ''}</h2>
-      ${di < 0 ? '<div class="mute">Сегодня воскресенье, выходной.</div>' : ''}
+      ${S.program.days[di]?.free ? '<div class="mute">Сегодня воскресенье: зал по желанию, в свободной форме.</div>' : ''}
       ${isDeload() ? '<div class="note">Разгрузочная неделя: вес −30%, по 2 подхода. Приложение уже подставило.</div>' : ''}
       ${pick}</div>
       ${S.workouts.some(w => w.date === today()) ? `<button class="btn" onclick="shareText(report(0))">Отправить Тренеру сегодняшнее</button>` : ''}`;
@@ -239,12 +243,14 @@ function vWork(){
     ${isDeload() ? '<div class="note">Разгрузка: −30% веса, 2 подхода.</div>' : ''}</div>
     ${cards}
     ${walkCard()}
-    <div class="card"><label>Упражнение не по плану</label><input id="xname" placeholder="Название"><div class="row"><div><label>Подходы</label><input id="xsets" inputmode="numeric" value="3"></div><div><label>Гриф, кг</label><input id="xbar" inputmode="decimal" placeholder="нет"></div></div>
+    <div class="card"><label>Упражнение не по плану</label><input id="xname" placeholder="Название" list="exnames"><datalist id="exnames">${exNames().map(n => `<option value="${esc(n)}">`).join('')}</datalist><div class="row"><div><label>Подходы</label><input id="xsets" inputmode="numeric" value="3"></div><div><label>Гриф, кг</label><input id="xbar" inputmode="decimal" placeholder="нет"></div></div>
     <button class="btn sec" onclick="addExtra()">+ Добавить</button></div>
     <button class="btn" onclick="saveWorkout()">Сохранить тренировку</button>
     <button class="btn sec" onclick="if(confirm('Выйти без сохранения?')){draft=null;render()}">Отмена</button>`;
 }
 
+// Подсказки для «не по плану»: упражнения из программы и всё, что уже было в журнале.
+function exNames(){ const have = new Set(draft ? draft.items.map(e => e.name) : []); return [...new Set([...S.program.days.flatMap(d => d.ex.map(e => e[0])), ...S.workouts.flatMap(w => w.items.map(e => e.name))])].filter(n => !have.has(n)).sort((a, b) => a.localeCompare(b, 'ru')); }
 function totTxt(e, w){ w = num(w); return e.bar && w !== null ? `блины ${w} / всего с грифом ${w + Number(e.bar)} кг` : ''; }
 function exCard(e, i){
   const rows = e.rows.map((x, k) => `<div class="set">
@@ -274,9 +280,10 @@ function addRow(i){ const e = draft.items[i], l = e.rows[e.rows.length-1] || {n:
 function delRow(i){ const e = draft.items[i]; if (e.rows.length > 1){ e.rows.pop(); render(); } }
 function addExtra(){
   const name = $('xname').value.trim(); if (!name) return;
-  const n = Math.max(1, num($('xsets').value) || 3), bar = num($('xbar').value);
+  const px = S.program.days.flatMap(d => d.ex).find(x => norm(x[0]) === norm(name)); // из программы: гриф и повторы
+  const n = Math.max(1, num($('xsets').value) || 3), bar = num($('xbar').value) ?? px?.[3] ?? null;
   const last = lastFor(name);
-  draft.items.push({name, reps: '8-12', bar, img: '', video: '', prevUp: false, extra: true, rows: [{n: String(n), r: '', w: last?.sets[0]?.w ?? '', done: false}]});
+  draft.items.push({name, reps: px?.[2] || '8-12', bar, img: '', video: '', prevUp: false, extra: true, rows: [{n: String(n), r: '', w: last?.sets[0]?.w ?? '', done: false}]});
   render();
 }
 function saveWorkout(){
@@ -366,7 +373,7 @@ function vProg(){
     <button class="btn sec" onclick="if(confirm('Вернуть программу Тренера?')){S.program=structuredClone(DEFAULT_PROGRAM);S.progVer=DEFAULT_PROGRAM.version;save();render()}">Сбросить к шаблону</button>`;
 }
 function saveProg(){
-  S.program.days = S.program.days.map((d, i) => ({name: $('pn' + i).value, note: $('pt' + i).value,
+  S.program.days = S.program.days.map((d, i) => ({...d, name: $('pn' + i).value, note: $('pt' + i).value,
     ex: $('pe' + i).value.split('\n').map(l => l.split(';').map(x => x.trim())).filter(p => p[0]).map(p => [p[0], num(p[1]) || 3, p[2] || '8-12', num(p[3]), p[4] || '', p[5] || '', num(p[6])])}));
   S.program.rest = num($('prest').value) || 90; S.program.restFirst = num($('prf').value) || 120;
   S.program.deloadEvery = num($('pdl').value) || 5; S.start = $('pst').value || S.start; progDirty = false; save();
