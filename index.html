@@ -79,7 +79,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td{border-bottom:1px so
 <script src="analiz.js"></script>
 <script src="trener.js"></script>
 <script>
-const KEY = 'zal-v1', APP_VER = 18;
+const KEY = 'zal-v1', APP_VER = 19;
 const TABS = [['w','Зал'],['t','Тренер'],['f','Питание'],['a','Анализ'],['c','Кардио'],['b','Тело'],['p','Прогр.'],['s','Ещё']];
 let S = load(), tab = 'w', draft = loadDraft(), timerEnd = 0, timerId = 0, progDirty = false;
 // Незаконченная тренировка живёт в localStorage: телефон может выгрузить приложение посреди зала.
@@ -396,7 +396,7 @@ function syncDraft(){
 
 // Ещё: таблица, экспорт
 function vMore(){
-  return `<div class="card"><h2>Отправить Тренеру</h2><div class="mute">Откроется Telegram (или другое приложение) с готовым текстом: тренировки, кардио, вес и замеры.</div>
+  return `<div class="card"><h2>Отправить Тренеру</h2><div class="mute">Откроется меню отправки: выбери Slack, канал #тренер. Уйдут тренировки, кардио, вес и замеры.</div>
     <button class="btn" onclick="shareText(report(0))">За сегодня</button><button class="btn sec" onclick="shareText(report(6))">За 7 дней</button></div>
     <div class="card"><h2>Google Таблица</h2><div class="mute">Адрес веб-приложения из таблицы (заканчивается на /exec). Ключ, если задан в скрипте.</div>
     <label>Адрес</label><input id="surl" value="${esc(S.url)}" placeholder="https://script.google.com/macros/s/.../exec">
@@ -427,7 +427,7 @@ function report(days, end){
 async function shareText(t){
   if (!t){ alert('За этот период записей нет'); return; }
   if (navigator.share){ try { await navigator.share({text: t}); return; } catch(e){ if (e.name === 'AbortError') return; } }
-  try { await navigator.clipboard.writeText(t); alert('Текст скопирован, вставьте его в чат с Тренером'); } catch(e){ prompt('Скопируйте текст', t); }
+  try { await navigator.clipboard.writeText(t); alert('Текст скопирован, вставьте его в Slack, канал #тренер'); } catch(e){ prompt('Скопируйте текст', t); }
 }
 function rowsFor(sheet){
   if (sheet === 'Тренировки') return S.workouts.flatMap(w => w.items.flatMap(e => e.sets.map((s, k) => [w.date, w.day, e.name, k+1, num(s.w), e.bar || '', num(s.w) !== null && e.bar ? num(s.w) + Number(e.bar) : num(s.w), num(s.r)])));
