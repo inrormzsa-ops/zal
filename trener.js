@@ -32,7 +32,7 @@ function trainerMsg(){
 function vChat(){
   const a = ASK.find(x => x[0] === askType);
   return `<div class="card"><h2>Сообщение Тренеру</h2>
-    <div class="mute">Тренер — это сессия Claude по твоей подписке, без API и ключей. Здесь собирается сообщение: твой текст и данные журнала. Нажми «Скопировать / отправить», выбери Slack, канал #тренер: там отвечает Тренер (Кай).</div>
+    <div class="mute">Тренер — это сессия Claude по твоей подписке, без API и ключей. Здесь собирается сообщение: твой текст и данные журнала. Нажми «Скопировать / отправить», выбери Slack, канал #тренировки: там отвечает Тренер (Кай).</div>
     <div class="qk">${ASK.map(([k, t]) => `<button style="${k === askType ? 'background:var(--acc);color:#05202c' : ''}" onclick="askType='${k}';render()">${t}</button>`).join('')}</div>
     <textarea id="tmsg" style="min-height:90px;font-size:17px;font-family:inherit" placeholder="${esc(a[2] || 'Например: болит правое плечо на жиме, чем заменить?')}"></textarea>
     <div class="mute">Пусто — уйдёт стандартный текст запроса. Данные приложатся сами: ${a[3] === 1 ? 'сегодня и вчера' : 'последние ' + (a[3] + 1) + ' дн.'}</div>
@@ -59,7 +59,7 @@ function applyImportedProfile(){
   }
   if (num(p.w) !== null && !S.body.some(b => b.date === today())){ const r = {date: today(), weight: num(p.w), waist: null, chest: null, hips: null, arm: null, note: 'из профиля'}; S.body.push(r); S.queue.push({sheet: 'Тело', row: [r.date, r.weight, null, null, null, null, r.note]}); got.push('вес'); }
   // Рекомендации Тренера: [{name, sets, reps, w, note}], заменяют прежние целиком.
-  if (Array.isArray(p.recs)){ const d = p.date || today(); S.recs = p.recs.filter(r => r && r.name).map(r => Object.assign({date: d}, r)); S.recsAt = today(); draft = null; got.push('рекомендации на ' + S.recs.length + ' упр.'); tab = 'w'; }
+  if (Array.isArray(p.recs) && (!draft || confirm('Есть незаконченная тренировка. Сбросить её и взять новый план?'))){ const d = p.date || today(); S.recs = p.recs.filter(r => r && r.name).map(r => Object.assign({date: d}, r)); S.recsAt = today(); draft = null; got.push('рекомендации на ' + S.recs.length + ' упр.'); tab = 'w'; }
   save(); alert((got.length ? 'Загружено от Тренера: ' + got.join(', ') : 'В ссылке нет данных') + (p.msg ? '\n\n' + p.msg : ''));
 }
 

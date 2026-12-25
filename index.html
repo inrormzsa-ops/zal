@@ -79,7 +79,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td{border-bottom:1px so
 <script src="analiz.js"></script>
 <script src="trener.js"></script>
 <script>
-const KEY = 'zal-v1', APP_VER = 19;
+const KEY = 'zal-v1', APP_VER = 20;
 const TABS = [['w','Зал'],['t','Тренер'],['f','Питание'],['a','Анализ'],['c','Кардио'],['b','Тело'],['p','Прогр.'],['s','Ещё']];
 let S = load(), tab = 'w', draft = loadDraft(), timerEnd = 0, timerId = 0, progDirty = false;
 // Незаконченная тренировка живёт в localStorage: телефон может выгрузить приложение посреди зала.
@@ -123,8 +123,9 @@ function autoRec(e){
   const gap = (new Date(today()) - new Date(l.date)) / 864e5;
   let w = w0, note, sets = e.sets;
   if (gap > 10){ w = rnd(w0 * 0.9); note = `перерыв ${Math.round(gap)} дн.: −10%`; }
+  else if (S.program.days.some(d => /бережно/i.test(d.note || '') && d.ex.some(x => x[0] === e.name))) note = 'ноги бережно: вес не повышаем';
   else if (readyToAdd(l.it.sets, e.reps)){
-    const step = db ? (w0 >= 15 ? 2 : 1) : /жим ногами/i.test(e.name) ? (S.program.days.some(d => /бережно/i.test(d.note || '') && d.ex.some(x => x[0] === e.name)) ? 5 : 10) : w0 >= 40 ? 5 : 2.5;
+    const step = db ? (w0 >= 15 ? 2 : 1) : w0 >= 40 ? 5 : 2.5;
     w = Math.min(w0 + step, Math.max(w0 + (db ? 1 : 2.5), rnd(w0 * 1.1))); note = `прошлый раз все подходы по верху: +${w - w0} кг`;
   }
   else if (p && below(l.it) && below(p.it)){ w = rnd(w0 * 0.95); note = 'два раза ниже диапазона: −5%'; }
@@ -234,7 +235,7 @@ function vWork(){
       ${S.program.days[di]?.free ? '<div class="mute">Сегодня воскресенье: зал по желанию, в свободной форме.</div>' : ''}
       ${isDeload() ? '<div class="note">Разгрузочная неделя: вес −30%, по 2 подхода. Приложение уже подставило.</div>' : ''}
       ${pick}</div>
-      ${S.workouts.some(w => w.date === today()) ? `<button class="btn" onclick="shareText(report(0))">Отправить Тренеру сегодняшнее</button>` : ''}`;
+      ${S.workouts.some(w => w.date === today()) ? `<button class="btn" onclick="shareText(report(0))">Отправить тренировку в Slack, #тренировки</button>` : ''}`;
   }
   const day = S.program.days[draft.di];
   const cards = draft.items.map((e, i) => exCard(e, i)).join('');
@@ -306,7 +307,7 @@ function saveWorkout(){
     const w = num(s.w);
     S.queue.push({sheet: 'Тренировки', row: [draft.date, day, e.name, k+1, w, e.bar || '', w !== null && e.bar ? w + Number(e.bar) : w, num(s.r)]});
   }));
-  save(); draft = null; stopRest(); render(); sync(); alert('Сохранено');
+  save(); draft = null; stopRest(); render(); sync(); alert('Сохранено. Чтобы Тренер записал тренировку в таблицу, нажми «Отправить тренировку в Slack».');
 }
 
 // Таймер отдыха
@@ -396,7 +397,7 @@ function syncDraft(){
 
 // Ещё: таблица, экспорт
 function vMore(){
-  return `<div class="card"><h2>Отправить Тренеру</h2><div class="mute">Откроется меню отправки: выбери Slack, канал #тренер. Уйдут тренировки, кардио, вес и замеры.</div>
+  return `<div class="card"><h2>Отправить Тренеру</h2><div class="mute">Откроется меню отправки: выбери Slack, канал #тренировки. Уйдут тренировки, кардио, вес и замеры.</div>
     <button class="btn" onclick="shareText(report(0))">За сегодня</button><button class="btn sec" onclick="shareText(report(6))">За 7 дней</button></div>
     <div class="card"><h2>Google Таблица</h2><div class="mute">Адрес веб-приложения из таблицы (заканчивается на /exec). Ключ, если задан в скрипте.</div>
     <label>Адрес</label><input id="surl" value="${esc(S.url)}" placeholder="https://script.google.com/macros/s/.../exec">
@@ -427,7 +428,7 @@ function report(days, end){
 async function shareText(t){
   if (!t){ alert('За этот период записей нет'); return; }
   if (navigator.share){ try { await navigator.share({text: t}); return; } catch(e){ if (e.name === 'AbortError') return; } }
-  try { await navigator.clipboard.writeText(t); alert('Текст скопирован, вставьте его в Slack, канал #тренер'); } catch(e){ prompt('Скопируйте текст', t); }
+  try { await navigator.clipboard.writeText(t); alert('Текст скопирован, вставьте его в Slack, канал #тренировки'); } catch(e){ prompt('Скопируйте текст', t); }
 }
 function rowsFor(sheet){
   if (sheet === 'Тренировки') return S.workouts.flatMap(w => w.items.flatMap(e => e.sets.map((s, k) => [w.date, w.day, e.name, k+1, num(s.w), e.bar || '', num(s.w) !== null && e.bar ? num(s.w) + Number(e.bar) : num(s.w), num(s.r)])));
