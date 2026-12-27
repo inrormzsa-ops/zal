@@ -188,6 +188,7 @@ function walkCard(){
     <div class="mute">Км можно не вписывать: посчитаю из времени и скорости.</div></div>`;
 }
 function exObj(e){ return {name: e[0], sets: e[1], reps: e[2], bar: e[3] ?? null, img: e[4] || '', video: e[5] || '', tw: e[6] ?? null}; }
+function musclesLine(n){ const m = (window.EX_MUSCLES || {})[n]; return m ? `<div class="mute">Мышцы: ${esc(m)}</div>` : ''; }
 // «Как делать»: картинки старт/финиш, подсказка, видео. Своя картинка/видео из редактора важнее встроенных.
 function howTo(e){
   const h = (window.EX_HELP || {})[e.name];
@@ -275,6 +276,7 @@ function exCard(e, i){
       <button class="go ${x.done ? 'done' : ''}" onclick="doneSet(${i},${k})">✓</button><div class="tot">${totTxt(e, x.w)}</div></div>`).join('');
   const up = readyToAdd(toSets(e.rows), e.reps);
   return `<div class="card" id="ex${i}"><h2>${i+1}. ${esc(e.name)}</h2>
+    ${musclesLine(e.name)}
     ${e.bar ? `<div class="mute">гриф ${e.bar} кг (вес пишется без грифа)</div>` : ''}
     ${howBlock(e, i)}
     ${e.prevUp && !recFor(e.name) && !autoRec(e) ? '<div class="hint">Прошлый раз все подходы по верху: сегодня можно +2,5–5 кг.</div>' : ''}
