@@ -79,7 +79,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td{border-bottom:1px so
 <script src="analiz.js"></script>
 <script src="trener.js"></script>
 <script>
-const KEY = 'zal-v1', APP_VER = 21;
+const KEY = 'zal-v1', APP_VER = 22;
 const TABS = [['w','Зал'],['f','Еда и вес'],['a','Итоги'],['s','Ещё']];
 // Редкие экраны спрятаны внутрь главных: экран → главная вкладка (v21).
 const PARENT = {c: 'w', b: 'f', t: 's', p: 's'};
@@ -507,7 +507,7 @@ if ('serviceWorker' in navigator){
 const linkUrl = new URLSearchParams(location.search).get('t');
 let linked = false;
 if (linkUrl) history.replaceState(null, '', location.pathname);
-if (linkUrl && /^https:\/\/(script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec|[a-z0-9-]+\.[a-z0-9-]+\.ts\.net(:\d+)?\/zal)$/.test(linkUrl) && (!S.url || S.url === linkUrl || confirm('Заменить подключённую таблицу на другую? Записи будут уходить по новому адресу:\n' + linkUrl))){
+if (linkUrl && /^https:\/\/(script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec|[a-z0-9-]+\.[a-z0-9-]+\.ts\.net(:\d+)?\/zal)$/.test(linkUrl) && (S.url === linkUrl || confirm((S.url ? 'Заменить подключённую таблицу на другую?' : 'Подключить таблицу?') + ' Записи о тренировках, еде и весе будут уходить на адрес:\n' + new URL(linkUrl).host + '\nСоглашайся, только если ссылку прислал Кай.'))){
   if (S.url !== linkUrl) S.token = '';
   S.url = linkUrl; save(); tab = 's'; linked = true;
 }
