@@ -157,7 +157,8 @@ function vFood(){
   const rows = F.map((x, k) => `<tr><td>${esc(x.time)}</td><td>${esc(x.name)}${x.qty != null ? ` · ${x.qty}${x.unit === 'шт' ? ' шт' : x.unit ? ' ' + x.unit : ''}` : ''}</td><td>${x.kcal ?? '?'}</td><td>${x.p ?? '?'}</td><td><button class="x" onclick="delFood(${k})">×</button></td></tr>`).join('');
   const sel = (k, t) => `<div><label>${t}</label><select onchange="setLog('${k}',this.value)"><option value="">—</option>${[1,2,3,4,5].map(n => `<option ${String(l[k]) === String(n) ? 'selected' : ''}>${n}</option>`).join('')}</select></div>`;
   return `<div class="card"><div class="row"><div><label>Дата</label><input type="date" value="${d}" max="${today()}" onchange="foodDate=this.value||today();render()"></div></div></div>
-    <div class="card"><h2>Сон и вода</h2><div class="mute">Ночь перед этим днём</div>
+    ${link('b', 'Вес и замеры' + (T.w ? `: ${T.w} кг` : ''))}
+    <div class="card" style="margin-top:12px"><h2>Сон и вода</h2><div class="mute">Ночь перед этим днём</div>
     <div class="grid2"><div><label>Лёг</label><input type="time" value="${esc(l.bed)}" onchange="setLog('bed',this.value)"></div><div><label>Встал</label><input type="time" value="${esc(l.wake)}" onchange="setLog('wake',this.value)"></div>
     ${sel('q', 'Качество сна, 1–5')}${sel('energy', 'Энергия, 1–5')}</div><div class="last" id="slh">${a.h === null ? '' : `Сон: ${a.h} ч`}</div>
     <label>Вода: <b>${num(l.water) || 0} л</b> из ${T.water}</label><div class="row"><button class="btn sec" style="padding:10px" onclick="addWater(0.25)">+ стакан</button><button class="btn sec" style="padding:10px" onclick="addWater(0.5)">+ 0,5 л</button><button class="btn sec" style="padding:10px" onclick="addWater(-0.25)">−</button></div>
@@ -169,11 +170,9 @@ function vFood(){
     <div class="mute" id="fprev"></div><button class="btn" onclick="addFood()">+ Добавить</button>
     ${F.length ? `<table style="margin-top:8px"><tr class="mute"><td>время</td><td>что</td><td>ккал</td><td>Б</td><td></td></tr>${rows}</table>` : `<button class="btn sec" onclick="repeatFood('${addDays(d, -1)}')">Повторить еду за вчера</button>`}</div>
     <div class="card"><h2>Итог дня</h2>${bar(a.s.kcal, T.kcal, 'Ккал', '')}${bar(a.s.p, T.prot, 'Белок', 'г')}${bar(a.s.f, T.fat, 'Жиры', 'г')}<div class="mute">Углеводы ${r0(a.s.c)} г · приёмов пищи ${a.meals}</div></div>
-    <div class="card"><h2>Анализ и рекомендации на день</h2>${listsHtml(a)}
-    <button class="btn" onclick="shareText(dayText('${d}'))">Отправить Тренеру (день)</button></div>
     <div class="card"><details ${T.kcal ? '' : 'open'}><summary><b>Цели и нормы</b> <span class="mute">${T.kcal ? `${T.kcal} ккал · белок ${T.prot} г` : 'не заданы'}</span></summary>
     <div class="grid2"><div><label>Рост, см</label><input inputmode="numeric" value="${esc(g.h ?? '')}" onchange="S.goals.h=this.value;save();render()"></div><div><label>Возраст</label><input inputmode="numeric" value="${esc(g.age ?? '')}" onchange="S.goals.age=this.value;save();render()"></div>
-    <div><label>Цель, кг</label><input inputmode="decimal" value="${esc(g.goalW ?? '')}" onchange="S.goals.goalW=this.value;save();render()"></div><div><label>Текущий вес</label><input disabled value="${T.w ?? 'внеси в «Тело»'}"></div>
+    <div><label>Цель, кг</label><input inputmode="decimal" value="${esc(g.goalW ?? '')}" onchange="S.goals.goalW=this.value;save();render()"></div><div><label>Текущий вес</label><input disabled value="${T.w ?? 'внеси в «Вес и замеры»'}"></div>
     <div><label>Ккал вручную</label><input inputmode="numeric" placeholder="${T.kcal ?? 'авто'}" value="${esc(g.kcal ?? '')}" onchange="S.goals.kcal=this.value;save();render()"></div><div><label>Белок вручную, г</label><input inputmode="numeric" placeholder="${T.prot ?? 'авто'}" value="${esc(g.prot ?? '')}" onchange="S.goals.prot=this.value;save();render()"></div></div>
     <label>Ограничения и заметки для Тренера</label><textarea style="min-height:70px;font-size:15px;font-family:inherit" onchange="S.goals.notes=this.value;save()">${esc(g.notes ?? '')}</textarea>
     <div class="mute">Норма: базовый обмен (Миффлин — Сан Жеор) × 1,5 − 450 ккал, но не ниже базового обмена. Белок 2 г на кг цели. Если Тренер даст свои цифры, впиши их вручную.</div></details></div>`;

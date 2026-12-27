@@ -79,8 +79,12 @@ table{width:100%;border-collapse:collapse;font-size:14px}td{border-bottom:1px so
 <script src="analiz.js"></script>
 <script src="trener.js"></script>
 <script>
-const KEY = 'zal-v1', APP_VER = 20;
-const TABS = [['w','Зал'],['t','Тренер'],['f','Питание'],['a','Анализ'],['c','Кардио'],['b','Тело'],['p','Прогр.'],['s','Ещё']];
+const KEY = 'zal-v1', APP_VER = 21;
+const TABS = [['w','Зал'],['f','Еда и вес'],['a','Итоги'],['s','Ещё']];
+// Редкие экраны спрятаны внутрь главных: экран → главная вкладка (v21).
+const PARENT = {c: 'w', b: 'f', t: 's', p: 's'};
+function go(k){ tab = k; render(); scrollTo(0, 0); }
+function link(k, t){ return `<button class="btn sec" onclick="go('${k}')">${t}</button>`; }
 let S = load(), tab = 'w', draft = loadDraft(), timerEnd = 0, timerId = 0, progDirty = false;
 // Незаконченная тренировка живёт в localStorage: телефон может выгрузить приложение посреди зала.
 const DKEY = 'zal-draft';
@@ -220,21 +224,30 @@ function newDraft(di){
   return {date: today(), di, items, extra: [], walk};
 }
 
+function takeLinks(j){ if (Array.isArray(j.links)) S.links = j.links.filter(x => /^https:\/\/(docs|drive)\.google\.com\//.test(x?.[1])); }
 function render(){
   keepDraft(); if (tab !== 'p') progDirty = false;
-  $('nav').innerHTML = TABS.map(([k, t]) => `<button class="${k === tab ? 'on' : ''}" onclick="tab='${k}';render()">${t}</button>`).join('');
-  $('sync').textContent = S.url ? (S.queue.length ? `В очереди в таблицу: ${S.queue.length}` : 'Таблица: всё отправлено') : 'Таблица не подключена (Ещё)';
-  $('app').innerHTML = ({w: vWork, t: vChat, f: vFood, a: vAnalysis, c: vCardio, b: vBody, p: vProg, s: vMore})[tab]();
+  head();
+  body();
+}
+function head(){
+  $('nav').innerHTML = TABS.map(([k, t]) => `<button class="${k === (PARENT[tab] || tab) ? 'on' : ''}" onclick="go('${k}')">${t}</button>`).join('');
+  $('sync').textContent = S.url ? (S.queue.length ? `Ждут отправки в таблицу: ${S.queue.length}. ${syncErr}` : 'Таблица: всё отправлено') : '';
+}
+function body(){
+  $('app').innerHTML = (PARENT[tab] ? `<button class="howbtn" style="margin:0 0 10px" onclick="go('${PARENT[tab]}')">← Назад</button>` : '') + ({w: vWork, t: vChat, f: vFood, a: vAnalysis, c: vCardio, b: vBody, p: vProg, s: vMore})[tab]();
 }
 
 function vWork(){
   if (!draft){
     const di = dayIndex();
-    const pick = S.program.days.map((d, i) => `<button class="btn ${i === di ? '' : 'sec'}" onclick="draft=newDraft(${i});render()">${esc(d.name)}</button>`).join('');
+    const dayBtn = (d, i) => `<button class="btn ${i === di ? '' : 'sec'}" onclick="draft=newDraft(${i});render()">${i === di ? 'Начать: ' : ''}${esc(d.name)}</button>`;
+    const pick = (S.program.days[di] ? dayBtn(S.program.days[di], di) : '') + `<details style="margin-top:12px"><summary>Другой день</summary>${S.program.days.map((d, i) => i === di ? '' : dayBtn(d, i)).join('')}</details>`;
     return progUpdateNote() + `<div class="card"><h2>Неделя ${weekNo()}${isDeload() ? ': разгрузка' : ''}</h2>
       ${S.program.days[di]?.free ? '<div class="mute">Сегодня воскресенье: зал по желанию, в свободной форме.</div>' : ''}
       ${isDeload() ? '<div class="note">Разгрузочная неделя: вес −30%, по 2 подхода. Приложение уже подставило.</div>' : ''}
       ${pick}</div>
+      ${link('c', 'Кардио без зала')}
       ${S.workouts.some(w => w.date === today()) ? `<button class="btn" onclick="shareText(report(0))">Отправить тренировку в Slack, #тренировки</button>` : ''}`;
   }
   const day = S.program.days[draft.di];
@@ -246,6 +259,7 @@ function vWork(){
     ${walkCard()}
     <div class="card"><label>Упражнение не по плану</label><input id="xname" placeholder="Название" list="exnames"><datalist id="exnames">${exNames().map(n => `<option value="${esc(n)}">`).join('')}</datalist><div class="row"><div><label>Подходы</label><input id="xsets" inputmode="numeric" value="3"></div><div><label>Гриф, кг</label><input id="xbar" inputmode="decimal" placeholder="нет"></div></div>
     <button class="btn sec" onclick="addExtra()">+ Добавить</button></div>
+    <div class="card"><h2>Примечание к тренировке</h2><textarea style="min-height:80px;font-size:17px;font-family:inherit" placeholder="самочувствие, сколько длилась, что заменил" oninput="draft.note=this.value">${esc(draft.note || '')}</textarea></div>
     <button class="btn" onclick="saveWorkout()">Сохранить тренировку</button>
     <button class="btn sec" onclick="if(confirm('Выйти без сохранения?')){draft=null;render()}">Отмена</button>`;
 }
@@ -268,7 +282,8 @@ function exCard(e, i){
     ${refRows(e, i)}
     ${rows}
     <div id="up${i}">${up ? '<div class="hint">Все подходы по 12: в следующий раз +2,5–5 кг.</div>' : ''}</div>
-    <div class="row"><button class="btn sec" style="padding:10px" onclick="addRow(${i})">+ строка</button>${e.rows.length > 1 ? `<button class="btn sec" style="padding:10px" onclick="delRow(${i})">− строка</button>` : ''}</div></div>`;
+    <div class="row"><button class="btn sec" style="padding:10px" onclick="addRow(${i})">+ строка</button>${e.rows.length > 1 ? `<button class="btn sec" style="padding:10px" onclick="delRow(${i})">− строка</button>` : ''}</div>
+    <label>Примечание</label><input style="font-size:16px" placeholder="необязательно" value="${esc(e.note || '')}" oninput="draft.items[${i}].note=this.value"></div>`;
 }
 
 function setv(i, k, f, v){
@@ -292,7 +307,10 @@ function saveWorkout(){
   if (xn){ addExtra(); alert(`«${xn}» добавлено в тренировку. Впиши повторы и вес и нажми «Сохранить тренировку» ещё раз.`); $('ex' + (draft.items.length - 1))?.scrollIntoView({block: 'center'}); return; }
   const empty = draft.items.filter(e => e.extra && !toSets(e.rows).some(s => num(s.w) !== null || num(s.r) !== null)).map(e => '«' + e.name + '»');
   if (empty.length && !confirm(`Не заполнены повторы и вес: ${empty.join(', ')}. Без них упражнение не сохранится.\n\nОК — сохранить без них, Отмена — вернуться и заполнить.`)) return;
-  const items = draft.items.map(e => ({name: e.name, bar: e.bar, sets: toSets(e.rows).filter(s => num(s.w) !== null || num(s.r) !== null).map(s => ({w: s.w, r: s.r}))})).filter(e => e.sets.length);
+  let items = draft.items.map(e => ({name: e.name, bar: e.bar, sets: toSets(e.rows).filter(s => num(s.w) !== null || num(s.r) !== null).map(s => ({w: s.w, r: s.r})), note: (e.note || '').trim()}));
+  // Примечание к упражнению без подходов не теряем: уходит в общее.
+  const note = [(draft.note || '').trim(), ...items.filter(e => !e.sets.length && e.note).map(e => `${e.name}: ${e.note}`)].filter(Boolean).join('; ');
+  items = items.filter(e => e.sets.length);
   const wk = draft.walk, wMin = num(wk.min);
   if (!items.length && wMin === null){ alert('Нет ни одного заполненного подхода'); return; }
   const day = S.program.days[draft.di].name;
@@ -301,13 +319,14 @@ function saveWorkout(){
     S.cardio.push(c); S.cardio.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
     S.queue.push({sheet: 'Кардио', row: [c.date, c.kind, c.min, c.incl, c.speed, c.km, c.note]});
   }
-  if (!items.length){ save(); draft = null; stopRest(); render(); sync(); alert('Ходьба сохранена'); return; }
-  S.workouts.push({date: draft.date, day, items}); S.workouts.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+  if (note) S.queue.push({sheet: 'Заметка', row: [draft.date, day, note]});
+  if (!items.length){ if (note && wMin !== null) S.cardio.find(c => c.date === draft.date && c.kind === WALK && c.note === day).note = day + '; ' + note; save(); draft = null; stopRest(); render(); sync(); alert('Ходьба сохранена'); return; }
+  S.workouts.push({date: draft.date, day, items, note}); S.workouts.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
   items.forEach(e => e.sets.forEach((s, k) => {
     const w = num(s.w);
-    S.queue.push({sheet: 'Тренировки', row: [draft.date, day, e.name, k+1, w, e.bar || '', w !== null && e.bar ? w + Number(e.bar) : w, num(s.r)]});
+    S.queue.push({sheet: 'Тренировки', row: [draft.date, day, e.name, k+1, w, e.bar || '', w !== null && e.bar ? w + Number(e.bar) : w, num(s.r), e.note]});
   }));
-  save(); draft = null; stopRest(); render(); sync(); alert('Сохранено. Чтобы Тренер записал тренировку в таблицу, нажми «Отправить тренировку в Slack».');
+  save(); draft = null; stopRest(); render(); sync(); alert(S.url ? 'Сохранено. В таблицу уйдёт само; строка вверху покажет, когда ушло.' : 'Сохранено. Чтобы Тренер записал тренировку в таблицу, нажми «Отправить тренировку в Slack».');
 }
 
 // Таймер отдыха
@@ -397,19 +416,21 @@ function syncDraft(){
 
 // Ещё: таблица, экспорт
 function vMore(){
-  return `<div class="card"><h2>Отправить Тренеру</h2><div class="mute">Откроется меню отправки: выбери Slack, канал #тренировки. Уйдут тренировки, кардио, вес и замеры.</div>
+  return `<div class="card">${link('t', 'Написать Тренеру')}${link('p', 'Программа тренировок')}
+    ${(S.links || []).map(([t, u]) => `<a class="btn sec" style="text-align:center;text-decoration:none" href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a>`).join('')}</div>
+    <div class="card"><h2>Отправить Тренеру</h2><div class="mute">Откроется меню отправки: выбери Slack, канал #тренировки. Уйдут тренировки, кардио, вес и замеры.</div>
     <button class="btn" onclick="shareText(report(0))">За сегодня</button><button class="btn sec" onclick="shareText(report(6))">За 7 дней</button></div>
-    <div class="card"><h2>Google Таблица</h2><div class="mute">Адрес веб-приложения из таблицы (заканчивается на /exec). Ключ, если задан в скрипте.</div>
-    <label>Адрес</label><input id="surl" value="${esc(S.url)}" placeholder="https://script.google.com/macros/s/.../exec">
+    <details class="card"><summary><b>Настройки и выгрузка</b></summary><h2>Google Таблица</h2><div class="mute">${S.url ? 'Подключена.' : 'Не подключена: открой ссылку от Тренера, адрес впишется сам.'} Записи уходят, когда на телефоне включён Tailscale; до этого ждут в телефоне.</div>
+    <label>Адрес</label><input id="surl" value="${esc(S.url)}">
     <label>Ключ</label><input id="stok" value="${esc(S.token)}">
     <button class="btn" onclick="S.url=$('surl').value.trim();S.token=$('stok').value.trim();save();sync(true)">Сохранить и отправить</button>
-    <div class="mute">В очереди: ${S.queue.length}</div></div>
-    <div class="card"><h2>Рекомендации Тренера</h2><div class="mute">Тренер (сессия Claude) присылает ссылку: открой её на телефоне — веса на следующие тренировки появятся в карточках упражнений строкой «Тренер». Без рекомендаций приложение считает вес само по истории («авто»).</div>
+    <div class="mute">В очереди: ${S.queue.length}</div>
+    <h2>Рекомендации Тренера</h2><div class="mute">Тренер (сессия Claude) присылает ссылку: открой её на телефоне — веса на следующие тренировки появятся в карточках упражнений строкой «Тренер». Без рекомендаций приложение считает вес само по истории («авто»).</div>
     <div style="margin-top:6px">${S.recs?.length ? `Рекомендаций: ${S.recs.length}, от ${dm(S.recs.map(x => String(x.date || '')).sort().pop()) || '?'}` : 'Рекомендаций пока нет'}</div>
     ${S.recs?.length ? `<button class="btn sec" onclick="if(confirm('Убрать рекомендации Тренера? Останется авто-расчёт.')){S.recs=[];save();render()}">Убрать рекомендации</button>` : ''}
-    ${S.url ? `<button class="btn sec" onclick="pullRecs('recs').then(render)">Забрать из таблицы</button>` : ''}</div>
-    <div class="card"><h2>Экспорт CSV</h2>
-    <button class="btn sec" onclick="csv('Тренировки')">Тренировки</button><button class="btn sec" onclick="csv('Кардио')">Кардио</button><button class="btn sec" onclick="csv('Тело')">Вес и замеры</button></div>
+    ${S.url ? `<button class="btn sec" onclick="pullRecs('recs').then(render)">Забрать из таблицы</button>` : ''}
+    <h2>Экспорт CSV</h2>
+    <button class="btn sec" onclick="csv('Тренировки')">Тренировки</button><button class="btn sec" onclick="csv('Кардио')">Кардио</button><button class="btn sec" onclick="csv('Тело')">Вес и замеры</button></details>
     <div class="card mute">Версия приложения: ${APP_VER}. Данные живут на этом телефоне и в вашей таблице. Записей: тренировок ${S.workouts.length}, кардио ${S.cardio.length}, замеров ${S.body.length}.</div>`;
 }
 // Текст для Тренера за последние days дней (0 = сегодня)
@@ -418,7 +439,7 @@ function report(days, end){
   const from = new Date(new Date(end) - days * 864e5).toISOString().slice(0, 10), inR = x => x.date >= from && x.date <= end;
   const W = S.workouts.filter(inR), C = S.cardio.filter(inR), B = S.body.filter(inR);
   const out = [days ? `Журнал зала с ${from} по ${end}` : `Журнал зала, ${end}`];
-  W.forEach(w => { out.push('', `${w.date}, ${w.day}`); w.items.forEach(e => out.push(`${e.name}${e.bar ? ` (блины, гриф ${e.bar})` : ''}: ` + e.sets.map(s => `${s.w || '0'}×${s.r || '?'}`).join(', '))); });
+  W.forEach(w => { out.push('', `${w.date}, ${w.day}`); w.items.forEach(e => out.push(`${e.name}${e.bar ? ` (блины, гриф ${e.bar})` : ''}: ` + e.sets.map(s => `${s.w || '0'}×${s.r || '?'}`).join(', ') + (e.note ? ` (${e.note})` : ''))); if (w.note) out.push('Примечание: ' + w.note); });
   if (C.length){ out.push('', 'Кардио'); C.forEach(c => out.push(`${c.date} ${c.kind}: ${fmtC(c)}${c.note ? ', ' + c.note : ''}`)); }
   if (B.length){ out.push('', 'Вес и замеры'); B.forEach(b => out.push(`${b.date}: ` + BODY.filter(([k]) => b[k] !== null && b[k] !== undefined && b[k] !== '').map(([k, t]) => `${t} ${b[k]}`).join(', ') + (b.note ? ', ' + b.note : ''))); }
   const D = Array.from({length: days + 1}, (_, i) => addDays(from, i)).filter(d => foodOf(d).length || S.daylog[d]);
@@ -431,7 +452,7 @@ async function shareText(t){
   try { await navigator.clipboard.writeText(t); alert('Текст скопирован, вставьте его в Slack, канал #тренировки'); } catch(e){ prompt('Скопируйте текст', t); }
 }
 function rowsFor(sheet){
-  if (sheet === 'Тренировки') return S.workouts.flatMap(w => w.items.flatMap(e => e.sets.map((s, k) => [w.date, w.day, e.name, k+1, num(s.w), e.bar || '', num(s.w) !== null && e.bar ? num(s.w) + Number(e.bar) : num(s.w), num(s.r)])));
+  if (sheet === 'Тренировки') return S.workouts.flatMap(w => w.items.flatMap(e => e.sets.map((s, k) => [w.date, w.day, e.name, k+1, num(s.w), e.bar || '', num(s.w) !== null && e.bar ? num(s.w) + Number(e.bar) : num(s.w), num(s.r), k ? '' : e.note || ''])));
   if (sheet === 'Кардио') return S.cardio.map(r => [r.date, r.kind, r.min, r.incl, r.speed, r.km, r.note]);
   return S.body.map(r => [r.date, ...BODY.map(([k]) => r[k]), r.note]);
 }
@@ -442,22 +463,26 @@ function csv(sheet){
 }
 
 // Отправка очереди в Apps Script, когда есть сеть
-let syncing = false;
+let syncing = false, syncErr = '';
 async function sync(loud){
   if (syncing) return;
-  if (!S.url){ if (loud) alert('Вставьте адрес таблицы (заканчивается на /exec)'); return; }
+  if (!S.url){ if (loud) alert('Нет адреса таблицы: открой ссылку от Тренера'); return; }
   if (!navigator.onLine){ if (loud) alert('Адрес сохранён. Нет интернета, отправлю, когда появится'); return; }
   syncing = true; const batch = S.queue.slice(0, 200), prog = progSnap(), progStr = JSON.stringify(prog);
   try{
     if (batch.length || loud || S.progSent !== progStr){
       const r = await fetch(S.url, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify({token: S.token, rows: batch, program: prog})});
       const j = await r.json(); if (!j.ok) throw new Error(j.error || 'ошибка');
-      S.queue.splice(0, batch.length); S.progSent = progStr; save();
+      S.queue.splice(0, batch.length); S.progSent = progStr; syncErr = ''; takeLinks(j); save();
       if (loud) alert(batch.length ? 'Отправлено в таблицу: ' + batch.length : 'Таблица подключена. Записей для отправки пока нет');
     }
-  }catch(e){ if (loud) alert('Не отправилось: ' + e.message); }
-  await pullRecs(loud);
-  syncing = false; if (!progDirty) render();
+  }catch(e){ syncErr = e.message === 'Failed to fetch' ? 'Включи Tailscale и открой приложение' : e.message; if (loud) alert('Не отправилось: ' + syncErr); }
+  if (!syncErr) await pullRecs(loud);
+  syncing = false;
+  // Экран не перерисовываем, пока Стас печатает: иначе пропадёт введённое.
+  if (progDirty) return;
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) head(); else render();
+  if (S.queue.length && !syncErr) sync();
 }
 // Снимок программы для Тренера: без картинок и видео.
 function progSnap(){ return {start: S.start, deloadEvery: S.program.deloadEvery, days: S.program.days.map(d => ({name: d.name, note: d.note, ex: d.ex.map(e => [e[0], e[1], e[2], e[3] ?? null])}))}; }
@@ -467,21 +492,22 @@ async function pullRecs(loud){
   try{
     const r = await fetch(S.url + '?action=recs&token=' + encodeURIComponent(S.token || ''));
     const j = await r.json(); if (!j.ok) throw new Error(j.error || 'ошибка');
-    const rs = (j.recs || []).filter(x => x.name); if (rs.length) S.recs = rs; S.recsAt = today(); save();
+    takeLinks(j); const rs = (j.recs || []).filter(x => x.name); if (rs.length) S.recs = rs; S.recsAt = today(); save();
   }catch(e){ if (loud === 'recs') alert('Рекомендации не пришли: ' + e.message); }
 }
 addEventListener('online', () => sync());
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S.queue.length) sync(); });
 // Новая версия приложения: один раз перезагрузить страницу, если не заполняется тренировка.
 if ('serviceWorker' in navigator){
   const had = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register('sw.js', {updateViaCache: 'none'}).then(r => r.update());
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !draft && !progDirty) location.reload(); });
 }
-// Подключение таблицы ссылкой: ...?t=<адрес /exec>
+// Подключение таблицы ссылкой: ...?t=<адрес приёмника в личной сети Tailscale или /exec>
 const linkUrl = new URLSearchParams(location.search).get('t');
 let linked = false;
 if (linkUrl) history.replaceState(null, '', location.pathname);
-if (linkUrl && /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(linkUrl) && (!S.url || S.url === linkUrl || confirm('Заменить подключённую таблицу на другую? Записи будут уходить по новому адресу:\n' + linkUrl))){
+if (linkUrl && /^https:\/\/(script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec|[a-z0-9-]+\.[a-z0-9-]+\.ts\.net(:\d+)?\/zal)$/.test(linkUrl) && (!S.url || S.url === linkUrl || confirm('Заменить подключённую таблицу на другую? Записи будут уходить по новому адресу:\n' + linkUrl))){
   if (S.url !== linkUrl) S.token = '';
   S.url = linkUrl; save(); tab = 's'; linked = true;
 }
