@@ -507,7 +507,7 @@ if ('serviceWorker' in navigator){
 }
 // Подключение таблицы ссылкой: ?t=<почтовый ящик>#k=<ключ> или ?t=<приёмник в личной сети Tailscale>. Принимаются только эти два адреса;
 // адрес Apps Script только руками в «Ещё»: по нему чужую таблицу не отличить.
-const BOX_HOST = ''; // точный адрес своего ящика; пусто = ящик по ссылке не принимается
+const BOX_HOST = 'zal-yashchik.inrormzsa.workers.dev'; // точный адрес своего ящика; пусто = ящик по ссылке не принимается
 const linkUrl = new URLSearchParams(location.search).get('t'), linkKey = new URLSearchParams(location.hash.slice(1)).get('k') || '';
 let linked = false;
 if (linkUrl) history.replaceState(null, '', location.pathname);
